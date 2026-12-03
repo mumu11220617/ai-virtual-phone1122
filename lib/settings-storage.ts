@@ -1027,7 +1027,15 @@ export function resolveBinding(
         if (slot.voiceConfigId) resolved.voiceConfigId = slot.voiceConfigId;
         if (slot.presetId) resolved.presetId = slot.presetId;
         if (slot.userIdentityId) resolved.userIdentityId = slot.userIdentityId;
-        if (slot.worldBookIds && slot.worldBookIds.length > 0) resolved.worldBookIds = [...slot.worldBookIds];
+        // 世界书是「叠加」而非「覆盖」：父层（全局默认 / 角色默认）已启用的世界书会保留，
+        // 子层选的世界书追加在后面。这样「通用世界书 + 角色专属世界书」能同时生效。
+        if (slot.worldBookIds && slot.worldBookIds.length > 0) {
+            const merged = resolved.worldBookIds ? [...resolved.worldBookIds] : [];
+            for (const id of slot.worldBookIds) {
+                if (!merged.includes(id)) merged.push(id);
+            }
+            resolved.worldBookIds = merged;
+        }
         if (slot.regexIds && slot.regexIds.length > 0) resolved.regexIds = [...slot.regexIds];
     };
 

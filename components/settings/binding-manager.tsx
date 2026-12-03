@@ -322,7 +322,14 @@ export function BindingManager() {
         if (slot.voiceConfigId) target.voiceConfigId = slot.voiceConfigId;
         if (slot.presetId) target.presetId = slot.presetId;
         if (slot.userIdentityId) target.userIdentityId = slot.userIdentityId;
-        if (slot.worldBookIds && slot.worldBookIds.length > 0) target.worldBookIds = [...slot.worldBookIds];
+        // 与世界书解析保持一致：叠加而不是覆盖，父层选的世界书不会被冲掉
+        if (slot.worldBookIds && slot.worldBookIds.length > 0) {
+            const merged = target.worldBookIds ? [...target.worldBookIds] : [];
+            for (const id of slot.worldBookIds) {
+                if (!merged.includes(id)) merged.push(id);
+            }
+            target.worldBookIds = merged;
+        }
         if (slot.regexIds && slot.regexIds.length > 0) target.regexIds = [...slot.regexIds];
         return target;
     };
@@ -500,6 +507,21 @@ export function BindingManager() {
     };
 
     const getSlotFieldDisplay = (slot: BindingSlot, field: BindingField, emptyText: string): { text: string; isEmpty: boolean; isInherited: boolean } => {
+        // 世界书是叠加的：把「本层选的」和「继承来的」合起来显示，
+        // 否则「通用世界书 + 角色专属世界书」都生效了，界面上却只写着其中一本。
+        if (field === "worldBookIds") {
+            const options = getBindingFieldOptions(field);
+            const merged = mergeSlotInto(mergeSlotInto({}, inheritedSlot), slot).worldBookIds ?? [];
+            const valid = merged.filter(id => options.some(item => item.id === id));
+            if (valid.length > 0) {
+                const ownCount = (slot.worldBookIds || []).length;
+                const text = valid.length === 1
+                    ? (options.find(item => item.id === valid[0])?.name || "1 项已选")
+                    : `${valid.length} 项已选`;
+                return { text, isEmpty: false, isInherited: ownCount === 0 };
+            }
+            return { text: emptyText, isEmpty: true, isInherited: false };
+        }
         const current = getSlotFieldValueDisplay(slot, field);
         if (!current.isEmpty) return { ...current, isInherited: false };
         const inherited = getSlotFieldValueDisplay(inheritedSlot, field);
