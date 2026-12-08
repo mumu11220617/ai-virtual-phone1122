@@ -646,12 +646,17 @@ export function assemblePromptPayload(input: AssemblerInput): LLMMessage[] {
     const recentHistoryStr = input.worldBookActivationContext
         ?? history.slice(-10).map(m => m.content).join("\n");
     const activatedWBEntries: WorldBookEntry[] = [];
+    // 世界书叠加后，父层（全局默认）和角色层可能挂着两份内容相同的书（通本 + 副本很常见）。
+    // 同一段正文只注入一次，否则模型会看到「同一段设定被复制了两遍」。
+    const seenWorldBookContent = new Set<string>();
     worldBooks.forEach(wb => {
         (wb.entries || []).forEach(entry => {
             if (entry.disable) return;
-            if (input.activateAllWorldBooks || isWorldBookEntryActivated(entry, recentHistoryStr)) {
-                activatedWBEntries.push(entry);
-            }
+            if (!(input.activateAllWorldBooks || isWorldBookEntryActivated(entry, recentHistoryStr))) return;
+            const dedupeKey = `${entry.role ?? 0}|${entry.content.trim()}`;
+            if (seenWorldBookContent.has(dedupeKey)) return;
+            seenWorldBookContent.add(dedupeKey);
+            activatedWBEntries.push(entry);
         });
     });
 
