@@ -599,6 +599,23 @@ function isWBAtDepthPosition(entry: WorldBookEntry): boolean {
 }
 
 /**
+ * 世界书按深度插入时包一层 <worldInfo>。
+ *
+ * 原因：position=4 的条目会落在聊天历史中间。走 Anthropic / Gemini 时，中间的
+ * system 会被改写成 user（协议限制），Gemini / Claude 又会把相邻的 user 并成一轮，
+ * 于是这段设定资料看起来就是「用户刚发过来的一整段话」。加显式标签给它一个
+ * 「这是资料」的身份，模型才不会把它当成用户在说话。
+ *
+ * role=user / assistant 的条目是用户有意让它作为对话内容出现，保持原样不包。
+ */
+function wrapWorldInfoContent(content: string, role: string): string {
+    if (role !== "system") return content;
+    const body = content.trim();
+    if (!body) return content;
+    return `<worldInfo>\n${body}\n</worldInfo>`;
+}
+
+/**
  * Core Engine: Assembles the final LLM payload array using Depth and Order injection rules.
  * 完全由预设驱动：宏展开、prompt_order（缺失时按 prompts 数组顺序）、
  * RELATIVE/ABSOLUTE injection_position 分类、标记条目定位。
@@ -862,9 +879,10 @@ export function assemblePromptPayload(input: AssemblerInput): LLMMessage[] {
             content = postProcessTrim(content).trim();
             if (!content) return;
             content = applyWorldInfoRegex(content, regexes, { macroEngine: engine, activeTags });
+            const role = entry.role === 1 ? "user" : (entry.role === 2 ? "assistant" : "system");
             blocks.push({
-                text: content,
-                role: entry.role === 1 ? "user" : (entry.role === 2 ? "assistant" : "system"),
+                text: wrapWorldInfoContent(content, role),
+                role,
                 depth: entry.depth ?? 4,
                 order: entry.insertion_order ?? 50,
                 marker: `WB: ${entry.key}`,
@@ -1964,9 +1982,10 @@ export function assembleGroupPromptPayload(input: GroupAssemblerInput): LLMMessa
         content = postProcessTrim(content).trim();
         if (!content) continue;
         content = applyWorldInfoRegex(content, regexes, { macroEngine: inj.engine, activeTags });
+        const role = inj.entry.role === 1 ? "user" : (inj.entry.role === 2 ? "assistant" : "system");
         blocks.push({
-            text: content,
-            role: inj.entry.role === 1 ? "user" : (inj.entry.role === 2 ? "assistant" : "system"),
+            text: wrapWorldInfoContent(content, role),
+            role,
             depth: inj.entry.depth ?? 4,
             order: inj.entry.insertion_order ?? 50,
             marker: `WB: ${inj.entry.key}`,

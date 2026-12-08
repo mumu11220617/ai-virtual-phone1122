@@ -185,6 +185,25 @@ function normalizeNativeToolMessageAdjacency(messages: LlmRequestMessage[]): Llm
     return result;
 }
 
+/**
+ * 中间 system 转 user 时的边界标记。
+ *
+ * Gemini / Claude 会把「相邻的同角色消息」合并成一轮，所以一条被转成 user 的
+ * system 注入（世界书 @Depth、预设的「聊天记录之后」条目等）会和用户真正的发言
+ * 粘成同一条消息。如果不标清楚，模型就会把这段设定资料读成「用户本人说的话」——
+ * 表现就是角色突然说「你怎么把我的底细复制了一整段发过来」。
+ */
+const MID_SYSTEM_AS_USER_OPEN = "【系统注入·非用户发言｜以下是系统提供的背景资料，不是用户说的话，不要当作对话内容回答】";
+const MID_SYSTEM_AS_USER_CLOSE = "【系统注入结束｜以上为资料，以下才是对话】";
+
+function markSystemContentAsNonUserSpeech(content: string | LLMContentPart[]): string | LLMContentPart[] {
+    // multipart（含图片）不动结构，避免破坏 vision 请求
+    if (typeof content !== "string") return content;
+    const body = content.trim();
+    if (!body) return content;
+    return `${MID_SYSTEM_AS_USER_OPEN}\n${body}\n${MID_SYSTEM_AS_USER_CLOSE}`;
+}
+
 function ensureProviderHasUserMessage(messages: LlmRequestMessage[]): LlmRequestMessage[] {
     if (messages.some((message) => message.role === "user")) return messages;
 
@@ -206,6 +225,9 @@ function ensureProviderHasUserMessage(messages: LlmRequestMessage[]): LlmRequest
  * Anthropic/Gemini 的消息数组不接受 system 角色：开头连续的 system 提取为顶层
  * system / systemInstruction；插在历史中间的 system（@Depth 注入、系统指令等）
  * 原位转为 user 角色，保留位置语义，避免被整体挪到最前面。
+ *
+ * 注意：转成 user 的内容必须加「非用户发言」边界（见 markSystemContentAsNonUserSpeech），
+ * 否则会被模型当成用户本人说的原话。
  */
 function splitLeadingSystemMessages(messages: LlmRequestMessage[]): { systemText: string; rest: LlmRequestMessage[] } {
     let leading = 0;
@@ -217,7 +239,7 @@ function splitLeadingSystemMessages(messages: LlmRequestMessage[]): { systemText
     const rest = messages.slice(leading).map((message) => message.role === "system"
         ? {
             role: "user" as const,
-            content: message.content,
+            content: markSystemContentAsNonUserSpeech(message.content),
             marker: message.marker ? `${message.marker} | protocol:user-from-system` : "protocol:user-from-system",
         }
         : message);
