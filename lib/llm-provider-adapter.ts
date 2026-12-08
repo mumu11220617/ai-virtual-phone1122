@@ -226,8 +226,8 @@ function ensureProviderHasUserMessage(messages: LlmRequestMessage[]): LlmRequest
  * system / systemInstruction；插在历史中间的 system（@Depth 注入、系统指令等）
  * 原位转为 user 角色，保留位置语义，避免被整体挪到最前面。
  *
- * 注意：转成 user 的内容必须加「非用户发言」边界（见 markSystemContentAsNonUserSpeech），
- * 否则会被模型当成用户本人说的原话。
+ * 注意：非开头的 system 已由 markMidHistorySystemBlocks 统一处理（加边界、必要时转 user），
+ * 这里只负责把开头的连续 system 提升为顶层 system / systemInstruction。
  */
 function splitLeadingSystemMessages(messages: LlmRequestMessage[]): { systemText: string; rest: LlmRequestMessage[] } {
     let leading = 0;
@@ -258,6 +258,43 @@ function stripVisionParts(messages: LlmRequestMessage[]): LlmRequestMessage[] {
     });
 }
 
+function looksLikeGeminiOrClaudeModel(model: string | undefined): boolean {
+    return /gemini|claude|anthropic/i.test(model ?? "");
+}
+
+/**
+ * 中间 system 块的统一保护：不管走哪条协议，都要让模型知道「这不是用户说的话」。
+ *
+ * - 原生 Anthropic / Gemini：协议不允许中间出现 system，原地转成 user（保留位置语义）。
+ * - OpenAI 兼容代理：system 原样保留，但正文里同样写明边界 —— 因为大量「OpenAI 兼容」
+ *   网关背后其实是 Gemini / Claude（例如 pg-gemini-*）。它们只有 user / model 两种角色，
+ *   最终会把这条 system 并进用户那一轮；前端的 role 选择根本管不到那里，只能把话写进正文。
+ *
+ * 不标的话，世界书 @Depth 注入会被模型读成「用户刚发了一大段设定」，角色就会说
+ * 「你怎么把我的底细复制了一整段发过来」。
+ */
+function markMidHistorySystemBlocks(
+    messages: LlmRequestMessage[],
+    providerKind: LlmProviderKind,
+    model: string | undefined,
+): LlmRequestMessage[] {
+    let leading = 0;
+    while (leading < messages.length && messages[leading].role === "system") leading += 1;
+    const mustBecomeUser = providerKind !== "openai-compatible" || looksLikeGeminiOrClaudeModel(model);
+
+    return messages.map((message, index) => {
+        if (index < leading || message.role !== "system") return message;
+        const content = markSystemContentAsNonUserSpeech(message.content);
+        if (!mustBecomeUser) return { ...message, content };
+        const converted: LlmRequestMessage = {
+            role: "user",
+            content,
+            marker: message.marker ? `${message.marker} | protocol:user-from-system` : "protocol:user-from-system",
+        };
+        return converted;
+    });
+}
+
 export function buildProviderRequest(
     config: ApiConfig,
     preset: PresetConfig | null,
@@ -278,7 +315,11 @@ export function buildProviderRequest(
     // 图像识别关闭时的总闸：无论哪条路径塞入了 image_url part，一律降级为
     // "[图片]" 文本，避免不支持视觉的模型（如 DeepSeek）收到 multipart 返回 400。
     const guardedMessages = config.enableImageRecognition === true ? messages : stripVisionParts(messages);
-    const providerMessages = ensureProviderHasUserMessage(normalizeNativeToolMessageAdjacency(guardedMessages));
+    const providerMessages = markMidHistorySystemBlocks(
+        ensureProviderHasUserMessage(normalizeNativeToolMessageAdjacency(guardedMessages)),
+        providerKind,
+        config.defaultModel,
+    );
 
     if (providerKind === "anthropic") {
         return buildAnthropicRequest(config, preset, baseUrl, providerMessages, options);
