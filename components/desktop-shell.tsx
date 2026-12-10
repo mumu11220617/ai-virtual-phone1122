@@ -126,6 +126,7 @@ import {
 import { WidgetRenderer } from "@/components/widgets/widget-renderer";
 import type { DIYWidgetTemplate } from "@/lib/widget-types";
 import { DebugPromptPanel } from "@/components/debug-prompt-panel";
+import { PerfHud } from "@/components/perf-hud";
 import { QuickActionFloat } from "@/components/quick-action-float";
 import { CHAT_MESSAGE_PUSHED_EVENT, CHAT_REQUEST_REPLY_EVENT, hydrateChatStorage, loadChatSessions, loadChatMessages, pushChatMessage, type ChatMessage, type ChatSession } from "@/lib/chat-storage";
 import { ensureGlobalBindingDefaults, resolveUserIdentity } from "@/lib/settings-storage";
@@ -1068,6 +1069,11 @@ export function DesktopShell({ initialThemeProfile, initialThemeAssets }: Deskto
   }, []);
   useAndroidCaretKeyboardLift();
   const [currentPageIndex, setCurrentPageIndex] = useState(0);
+  // ?perf=1 打开帧耗时仪表（只在客户端判断，避免水合不一致）
+  const [perfHudEnabled, setPerfHudEnabled] = useState(false);
+  useEffect(() => {
+    setPerfHudEnabled(new URLSearchParams(window.location.search).get("perf") === "1");
+  }, []);
   const [layout, setLayout] = useState<DesktopLayout>(DEFAULT_LAYOUT);
   // Dock is an ordered icon-id list (max DOCK_MAX), kept disjoint from `layout`.
   const [dock, setDock] = useState<DesktopIconId[]>(DOCK_DEFAULT);
@@ -4978,6 +4984,8 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#121110;color:rgb
                 </footer>
               ) : null}
               <DebugPromptPanel />
+              {/* ?perf=1 时右上角显示帧耗时仪表，用来定位滑动卡顿 */}
+              {perfHudEnabled ? <PerfHud /> : null}
               <QuickActionFloat />
               <MascotFloat />
               {/* 预览弹窗宿主：独立于桌宠的展开/收起状态，否则桌宠收成小球时弹不出来 */}

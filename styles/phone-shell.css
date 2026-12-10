@@ -406,6 +406,17 @@
     color-mix(in srgb, var(--c-desktop-icon-box, #ffffff) 66%, transparent);
 }
 
+/* ── 图标不再各自成层 ──
+   一页最多 24 个图标，每个都带 will-change: transform + translateZ(0)，就是
+   24 个强制合成层 + 24 张纹理。滚动时合成器要维护这一堆层，安卓反而更卡；
+   层化交给「页」那一层就够了（见上面 data-native-pager 的规则，SullyOS 也是
+   只在页级做 translateZ）。 */
+.phone-swipe-layer .icon-glyph-box,
+.phone-swipe-layer .icon-skin-layer {
+  transform: none !important;
+  will-change: auto !important;
+}
+
 /* ── Icon grid ── */
 
 .icon-grid {
