@@ -508,7 +508,13 @@ export function DataManagement({ onNotice }: DataManagementProps) {
       const manifest = await readBackupManifest(file);
       setPendingImport({ file, manifest });
       setSelectedImportModules(manifest.modules.map((module) => module.id));
-      return `已读取备份：${manifest.modules.map((module) => module.label).join("、")}`;
+      // 导出时若开了「不含图片/多媒体」，主题壁纸、角色参考图、表情包这些图片
+      // 根本没进备份，恢复后只会看到一片空白。这里必须当面说清楚，
+      // 否则用户会以为是「恢复失败」，白折腾一轮（实报踩坑）。
+      const mediaNote = manifest.mediaExcluded
+        ? "\n\n⚠️ 这份备份不含图片/多媒体：主题壁纸、角色参考图、表情包、朋友圈图等无法恢复。要完整备份请重新导出一份（默认就是全量）。"
+        : "";
+      return `已读取备份：${manifest.modules.map((module) => module.label).join("、")}${mediaNote}`;
     });
     if (fileInputRef.current) fileInputRef.current.value = "";
   };
