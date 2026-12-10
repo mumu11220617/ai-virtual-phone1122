@@ -344,6 +344,30 @@
   -webkit-backdrop-filter: none !important;
 }
 
+/* ── 原生滚动翻页（data-native-pager="1"）──
+   手指滑动交给浏览器的合成线程，带真实惯性；JS 只同步页码。
+   JS 逐帧写 transform 要等主线程，主线程上任何一点事都会变成一次「顿一下」。 */
+.phone-swipe-layer[data-native-pager="1"] {
+  transform: none;
+  transition: none;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-snap-type: x mandatory;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  will-change: scroll-position;
+}
+.phone-swipe-layer[data-native-pager="1"]::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+.phone-swipe-layer[data-native-pager="1"] > * {
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+}
+
 /* ── Icon grid ── */
 
 .icon-grid {

@@ -156,6 +156,14 @@ const DOCK_PAGE_KEY = "dock" as const;
 type DragPageKey = DesktopPageKey | typeof DOCK_PAGE_KEY;
 const SWIPE_THRESHOLD_RATIO = 0.2;
 const SWIPE_MIN_THRESHOLD = 60;
+/**
+ * 桌面翻页用浏览器原生横向滚动（scroll-snap）而不是 JS 逐帧写 transform。
+ *
+ * 原因：JS 驱动要等主线程跑完 pointermove 才更新一帧，主线程上任何一点事
+ * （组件时钟、React 提交、样式重算）都会变成手感上的一次「顿一下」。原生滚动
+ * 跑在合成线程上，带真实惯性，安卓上是唯一能稳定 120Hz 的做法。
+ */
+const NATIVE_PAGER = true;
 
 function parseColorAlpha(value: string): { hex: string; alpha: number } {
   const rgbaMatch = value.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*(?:,\s*([\d.]+))?\s*\)/);
@@ -3734,7 +3742,7 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#121110;color:rgb
 
   const exitSwipeCostMode = useCallback(() => {
     if (swipeCostTimerRef.current !== null) window.clearTimeout(swipeCostTimerRef.current);
-    // 0.3s 的落位过渡 + 一点余量；提前恢复会在过渡中再卡一帧
+    // 落位动画 + 一点余量；提前恢复会在过渡中再卡一帧
     swipeCostTimerRef.current = window.setTimeout(() => {
       swipeCostTimerRef.current = null;
       swipeLayerRef.current?.classList.remove("phone-swipe-cost-cut");
@@ -3744,6 +3752,40 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#121110;color:rgb
   useEffect(() => () => {
     if (swipeCostTimerRef.current !== null) window.clearTimeout(swipeCostTimerRef.current);
   }, []);
+
+  // ── 原生滚动翻页 ──
+  // 手指滑动交给浏览器（合成线程），JS 只负责「滑到哪一页了就同步状态」。
+  const nativeScrollRafRef = useRef(0);
+  const handleNativeScroll = useCallback(() => {
+    // 滚动期间把这一层的毛玻璃关掉（滚动一停就自动恢复），
+    // 否则每一帧都要重新采样一次模糊，安卓上必卡。
+    enterSwipeCostMode();
+    exitSwipeCostMode();
+    if (nativeScrollRafRef.current) return;
+    nativeScrollRafRef.current = window.requestAnimationFrame(() => {
+      nativeScrollRafRef.current = 0;
+      const el = swipeLayerRef.current;
+      if (!el) return;
+      const width = el.clientWidth || 1;
+      const index = Math.round(el.scrollLeft / width);
+      const bounded = Math.max(0, Math.min(Math.max(0, pageCount - 1), index));
+      if (bounded !== currentPageIndexRef.current) {
+        currentPageIndexRef.current = bounded;
+        setCurrentPageIndex(bounded);
+      }
+    });
+  }, [enterSwipeCostMode, exitSwipeCostMode, pageCount]);
+
+  // 代码里主动跳页（点圆点、拖图标到边缘、删页回退…）时把滚动画面对齐过去
+  useEffect(() => {
+    if (!NATIVE_PAGER) return;
+    const el = swipeLayerRef.current;
+    if (!el) return;
+    const target = boundedCurrentPageIndex * (el.clientWidth || 1);
+    if (Math.abs(el.scrollLeft - target) > 2) {
+      el.scrollTo({ left: target });
+    }
+  }, [boundedCurrentPageIndex, pageCount]);
 
   const handleSwipeStart = useCallback((e: React.PointerEvent) => {
     if (activeApp) return;
@@ -3840,6 +3882,9 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#121110;color:rgb
       // Fall through to swipe handling (allow page swipe in edit mode)
     }
 
+    // 原生滚动翻页：横向手势交给浏览器，这里不再逐帧算 transform
+    if (NATIVE_PAGER) return;
+
     // ── Normal swipe ──
     const s = swipeRef.current;
     if (s.pointerId === null || s.pointerId !== e.pointerId) return;
@@ -3904,6 +3949,12 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#121110;color:rgb
       }
       editTapRef.current = null;
       // Fall through to swipe end handling
+    }
+
+    if (NATIVE_PAGER) {
+      // 原生滚动自己会落位，这里只负责清指针状态
+      swipeRef.current.pointerId = null;
+      return;
     }
 
     // ── Normal swipe end ──
@@ -4538,7 +4589,7 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#121110;color:rgb
                       : "phone-workspace"
                 }
                 style={{
-                  touchAction: activeApp ? undefined : editMode ? "none" : "pan-y",
+                  touchAction: activeApp ? undefined : editMode ? "none" : NATIVE_PAGER ? "auto" : "pan-y",
                   ...(!desktopReady && !activeApp ? { visibility: "hidden" } : {}),
                 }}
                 onPointerDown={handleSwipeStart}
@@ -4567,6 +4618,8 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#121110;color:rgb
                     <div
                       ref={swipeLayerRef}
                       className="phone-swipe-layer"
+                      data-native-pager={NATIVE_PAGER ? "1" : undefined}
+                      onScroll={NATIVE_PAGER ? handleNativeScroll : undefined}
                       style={{ "--swipe-page": boundedCurrentPageIndex } as CSSProperties}
                     >
                       {pageKeys.map((pageKey, pageIndex) => {
