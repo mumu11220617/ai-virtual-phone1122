@@ -3742,6 +3742,26 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#121110;color:rgb
     return swipeLayerRef.current?.getBoundingClientRect().width || shellRef.current?.getBoundingClientRect().width || 390;
   }, []);
 
+  // 页宽缓存：用 ResizeObserver 在「静止时」量好，手势里直接取，绝不读布局
+  const pageWidthRef = useRef(0);
+  useEffect(() => {
+    if (activeApp) return;
+    const el = swipeLayerRef.current;
+    if (!el) return;
+    const measure = () => {
+      const width = el.getBoundingClientRect().width;
+      if (width > 0) pageWidthRef.current = width;
+    };
+    measure();
+    const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(measure) : null;
+    observer?.observe(el);
+    window.addEventListener("resize", measure);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, [activeApp, pageCount]);
+
   // Live finger offset while dragging — a transient CSS var so moving doesn't
   // re-render. Releasing sets it back to 0 and the CSS transition settles the page.
   const setSwipeDrag = useCallback((px: number) => {
@@ -3877,6 +3897,8 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#121110;color:rgb
     s.lastX = e.clientX;
     s.lastT = e.timeStamp || performance.now();
     s.velocity = 0;
+    // 手势开始前就有的页宽（静止时量的），中途不再读布局
+    s.pageWidth = pageWidthRef.current;
     if (NATIVE_PAGER) gestureStartIndexRef.current = currentPageIndexRef.current;
     // Suppress the settle transition for 1:1 finger tracking while dragging.
     swipeLayerRef.current?.classList.add("phone-swipe-dragging");
@@ -3969,12 +3991,15 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#121110;color:rgb
     const dy = e.clientY - s.startY;
 
     if (s.locked === null) {
-      if (Math.abs(dx) > 6 || Math.abs(dy) > 6) {
+      if (Math.abs(dx) > 3 || Math.abs(dy) > 3) {
+        // 死区从 6px 收到 3px：手指一动就必须开始跟手，否则那几帧不动
+        // 就是手感上的「顿一下」（120Hz 下 6px 大约要 2~3 帧）
         s.locked = Math.abs(dx) >= Math.abs(dy) ? "x" : "y";
         if (s.locked === "x") {
           (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-          // 页宽只读一次；顺手把毛玻璃切到「滑动期」省帧
-          s.pageWidth = getSwipePageWidth();
+          // 页宽已经在手势开始前量好了（ResizeObserver），这里绝不读布局：
+          // 手势中途 getBoundingClientRect 会强制同步布局 = 一次卡顿
+          if (!s.pageWidth) s.pageWidth = pageWidthRef.current || getSwipePageWidth();
         }
       } else {
         return;
@@ -4697,7 +4722,7 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#121110;color:rgb
                       : "phone-workspace"
                 }
                 style={{
-                  touchAction: activeApp ? undefined : editMode ? "none" : NATIVE_PAGER ? "pan-x pan-y" : "pan-y",
+                  touchAction: activeApp ? undefined : "none",
                   ...(!desktopReady && !activeApp ? { visibility: "hidden" } : {}),
                 }}
                 onPointerDown={handleSwipeStart}
