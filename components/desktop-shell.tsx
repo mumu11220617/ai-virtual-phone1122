@@ -1172,10 +1172,14 @@ export function DesktopShell({ initialThemeProfile, initialThemeAssets }: Deskto
     startX: number;
     startY: number;
     deltaX: number;
+    /** 手指按下时缓存的页宽，避免每次 pointermove 都触发布局读取 */
+    pageWidth: number;
     locked: "x" | "y" | null;
     pointerId: number | null;
-  }>({ startX: 0, startY: 0, deltaX: 0, locked: null, pointerId: null });
+  }>({ startX: 0, startY: 0, deltaX: 0, pageWidth: 0, locked: null, pointerId: null });
   const swipeLayerRef = useRef<HTMLDivElement | null>(null);
+  // 滑动期性能模式的定时器：松手后等落位动画结束再把毛玻璃恢复回去
+  const swipeCostTimerRef = useRef<number | null>(null);
 
   // ── Edit mode (long-press drag) ──
   const [editMode, setEditMode] = useState(false);
@@ -3699,6 +3703,32 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#121110;color:rgb
     swipeLayerRef.current?.style.setProperty("--swipe-drag", `${px}px`);
   }, []);
 
+  // ── 滑动期性能模式 ──
+  // 桌面一页最多 24 个毛玻璃图标（backdrop-filter: blur(22px)）+ 若干玻璃组件。
+  // 整层位移时，每一块模糊都得逐帧重新采样它背后的内容，安卓合成器扛不住，
+  // 表现就是「120Hz 手感掉成 60Hz」。翻页期间把这些模糊临时关掉，
+  // 落位之后再恢复：静止时的观感完全不变，动起来才顺。
+  const enterSwipeCostMode = useCallback(() => {
+    if (swipeCostTimerRef.current !== null) {
+      window.clearTimeout(swipeCostTimerRef.current);
+      swipeCostTimerRef.current = null;
+    }
+    swipeLayerRef.current?.classList.add("phone-swipe-cost-cut");
+  }, []);
+
+  const exitSwipeCostMode = useCallback(() => {
+    if (swipeCostTimerRef.current !== null) window.clearTimeout(swipeCostTimerRef.current);
+    // 0.3s 的落位过渡 + 一点余量；提前恢复会在过渡中再卡一帧
+    swipeCostTimerRef.current = window.setTimeout(() => {
+      swipeCostTimerRef.current = null;
+      swipeLayerRef.current?.classList.remove("phone-swipe-cost-cut");
+    }, 360);
+  }, []);
+
+  useEffect(() => () => {
+    if (swipeCostTimerRef.current !== null) window.clearTimeout(swipeCostTimerRef.current);
+  }, []);
+
   const handleSwipeStart = useCallback((e: React.PointerEvent) => {
     if (activeApp) return;
     if (editMode && editDragRef.current) return;
@@ -3711,6 +3741,7 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#121110;color:rgb
     s.startX = e.clientX;
     s.startY = e.clientY;
     s.deltaX = 0;
+    s.pageWidth = 0;
     s.locked = null;
     s.pointerId = e.pointerId;
     // Suppress the settle transition for 1:1 finger tracking while dragging.
@@ -3805,6 +3836,9 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#121110;color:rgb
         s.locked = Math.abs(dx) >= Math.abs(dy) ? "x" : "y";
         if (s.locked === "x") {
           (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+          // 页宽只读一次；顺手把毛玻璃切到「滑动期」省帧
+          s.pageWidth = getSwipePageWidth();
+          enterSwipeCostMode();
         }
       } else {
         return;
@@ -3816,7 +3850,7 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#121110;color:rgb
     // Compute the pixel position from the committed page + finger delta, with
     // rubber-banding past the first/last page, then express it as an offset from
     // the current page's base (= the --swipe-drag CSS var).
-    const pageWidth = getSwipePageWidth();
+    const pageWidth = s.pageWidth || getSwipePageWidth();
     const page = currentPageIndexRef.current;
     let translateX = -page * pageWidth + dx;
     const minTranslateX = -Math.max(0, pageCount - 1) * pageWidth;
@@ -3825,13 +3859,15 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#121110;color:rgb
 
     s.deltaX = dx;
     setSwipeDrag(translateX + page * pageWidth);
-  }, [editMode, getSwipePageWidth, pageCount, setSwipeDrag]);
+  }, [editMode, enterSwipeCostMode, getSwipePageWidth, pageCount, setSwipeDrag]);
 
   const handleSwipeEnd = useCallback((e: React.PointerEvent) => {
     // Clear long-press
     cancelLongPress();
     // Pointer is up → never keep the transition suppressed, whatever branch we take.
     swipeLayerRef.current?.classList.remove("phone-swipe-dragging");
+    // 落位动画跑完再恢复毛玻璃
+    exitSwipeCostMode();
 
     // ── Edit mode drag end ──
     const drag = editDragRef.current;
@@ -3861,7 +3897,7 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#121110;color:rgb
 
     const dx = s.deltaX;
     s.deltaX = 0;
-    const pageWidth = getSwipePageWidth();
+    const pageWidth = s.pageWidth || getSwipePageWidth();
     const swipeThreshold = Math.max(SWIPE_MIN_THRESHOLD, pageWidth * SWIPE_THRESHOLD_RATIO);
 
     const page = currentPageIndexRef.current;
@@ -3875,7 +3911,7 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#121110;color:rgb
     swipeLayerRef.current?.classList.remove("phone-swipe-dragging");
     setSwipeDrag(0);
     if (targetPageIndex !== page) setCurrentPageIndex(targetPageIndex);
-  }, [editMode, getSwipePageWidth, pageCount, setSwipeDrag]);
+  }, [editMode, exitSwipeCostMode, getSwipePageWidth, pageCount, setSwipeDrag]);
 
   const handleCloseXiaohongshu = useCallback((isBusy?: boolean) => {
     const shouldKeepMounted = isBusy ?? xiaohongshuBusy;

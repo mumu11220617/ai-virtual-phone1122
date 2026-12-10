@@ -315,6 +315,17 @@
   transition: none;
 }
 
+/* ── 滑动期性能模式 ──
+   桌面一页最多 24 个毛玻璃图标（backdrop-filter: blur(22px)）＋若干玻璃组件。
+   整层做 translate3d 位移时，每一块模糊都要逐帧重新采样它盖住的背景，安卓
+   合成器扛不住，手感就像把 120Hz 掉成了 60Hz。手指开始横向滑动时由 JS 挂上
+   这个类把模糊全关掉，落位动画结束后再摘掉——静止时的观感完全不变。 */
+.phone-swipe-layer.phone-swipe-cost-cut,
+.phone-swipe-layer.phone-swipe-cost-cut * {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
 /* ── Icon grid ── */
 
 .icon-grid {
