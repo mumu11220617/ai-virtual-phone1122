@@ -3757,10 +3757,6 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#121110;color:rgb
   // 手指滑动交给浏览器（合成线程），JS 只负责「滑到哪一页了就同步状态」。
   const nativeScrollRafRef = useRef(0);
   const handleNativeScroll = useCallback(() => {
-    // 滚动期间把这一层的毛玻璃关掉（滚动一停就自动恢复），
-    // 否则每一帧都要重新采样一次模糊，安卓上必卡。
-    enterSwipeCostMode();
-    exitSwipeCostMode();
     if (nativeScrollRafRef.current) return;
     nativeScrollRafRef.current = window.requestAnimationFrame(() => {
       nativeScrollRafRef.current = 0;
@@ -4589,7 +4585,7 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#121110;color:rgb
                       : "phone-workspace"
                 }
                 style={{
-                  touchAction: activeApp ? undefined : editMode ? "none" : NATIVE_PAGER ? "auto" : "pan-y",
+                  touchAction: activeApp ? undefined : editMode ? "none" : NATIVE_PAGER ? "pan-x" : "pan-y",
                   ...(!desktopReady && !activeApp ? { visibility: "hidden" } : {}),
                 }}
                 onPointerDown={handleSwipeStart}

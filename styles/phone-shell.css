@@ -357,6 +357,9 @@
   -webkit-overflow-scrolling: touch;
   scrollbar-width: none;
   will-change: scroll-position;
+  /* 直接声明「这里只吃横向手势」，浏览器不用等你滑出一段才判断方向，
+     也就没有那一下「没反应过来」的手感延迟。 */
+  touch-action: pan-x;
 }
 .phone-swipe-layer[data-native-pager="1"]::-webkit-scrollbar {
   display: none;
@@ -366,6 +369,33 @@
 .phone-swipe-layer[data-native-pager="1"] > * {
   scroll-snap-align: start;
   scroll-snap-stop: always;
+}
+
+/* ── 桌面翻页区：不跑实时毛玻璃 ──
+   实测（空桌面、默认图标）翻页层内就有 25 个 backdrop-filter 图层。滚动时
+   每一块模糊都要逐帧重新采样背景；更糟的是「滚动开始关模糊、停下恢复」
+   这个切换本身要让这 25 层重新栅格化一次 → 手感就是「先顿一下，然后一下溜走」。
+   所以直接在这一层里禁掉实时模糊，改用不透明度更高的渐变模拟毛玻璃：
+   静止时几乎看不出差别，翻页从此是纯合成，稳 120Hz。 */
+.phone-swipe-layer .icon-glyph-box,
+.phone-swipe-layer .icon-skin-layer,
+.phone-swipe-layer .widget-glass,
+.phone-swipe-layer .widget-glass > div,
+.phone-swipe-layer .wg-ios-menu,
+.phone-swipe-layer .wg-mood-bubble,
+.phone-swipe-layer .wg-mood-pill {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+/* 没有模糊之后，底色得更实一点才不会显得发飘 */
+.phone-shell[data-icon-effect="glass"] .phone-swipe-layer .icon-glyph-box {
+  background:
+    linear-gradient(135deg,
+      rgba(255, 255, 255, 0.17),
+      color-mix(in srgb, var(--c-desktop-icon-bg, #c7b8ff) 8%, transparent),
+      rgba(255, 255, 255, 0.07)),
+    color-mix(in srgb, var(--c-desktop-icon-box, #ffffff) 66%, transparent);
 }
 
 /* ── Icon grid ── */
