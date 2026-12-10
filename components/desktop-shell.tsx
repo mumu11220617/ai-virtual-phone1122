@@ -2613,6 +2613,7 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#121110;color:rgb
     setDropTarget(null);
     editDragRef.current = null;
     editTapRef.current = null;
+    disableDragScrollBlock();
     if (ghostRef.current) ghostRef.current.style.display = "none";
     // Save layout, dock, folders and widgets once on exit
     kvSet(ICON_LAYOUT_STORAGE_KEY, JSON.stringify(layoutRef.current));
@@ -2721,13 +2722,26 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#121110;color:rgb
   // 并发出 pointercancel（表现为"拖到一半弹回去，必须松手重按"）。touch-action
   // 在触摸开始时已快照，事后改无效——唯一可靠的办法是在拖拽激活期间用
   // non-passive touchmove 阻止默认行为，浏览器就无法启动滚动接管。iOS 不受影响。
-  useEffect(() => {
-    const blockScrollWhileDragging = (event: TouchEvent) => {
-      if (editDragRef.current?.active && event.cancelable) event.preventDefault();
+  //
+  // ⚠️ 这个监听不能常驻：document 上只要挂着一个 non-passive 的 touchmove，
+  // 安卓就会在每次触摸时等主线程跑完 JS 才启动手势，表现就是「先顿一下再滑」。
+  // 所以只在真的把图标拖起来的那段时间挂上，拖完立刻摘掉。
+  const dragTouchBlockerRef = useRef<((event: TouchEvent) => void) | null>(null);
+  const enableDragScrollBlock = useCallback(() => {
+    if (dragTouchBlockerRef.current) return;
+    const handler = (event: TouchEvent) => {
+      if (event.cancelable) event.preventDefault();
     };
-    document.addEventListener("touchmove", blockScrollWhileDragging, { passive: false });
-    return () => document.removeEventListener("touchmove", blockScrollWhileDragging);
+    dragTouchBlockerRef.current = handler;
+    document.addEventListener("touchmove", handler, { passive: false });
   }, []);
+  const disableDragScrollBlock = useCallback(() => {
+    const handler = dragTouchBlockerRef.current;
+    if (!handler) return;
+    document.removeEventListener("touchmove", handler);
+    dragTouchBlockerRef.current = null;
+  }, []);
+  useEffect(() => () => disableDragScrollBlock(), [disableDragScrollBlock]);
 
   function activateDrag(e: React.PointerEvent) {
     activateDragAt(e.pointerId, e.clientX, e.clientY);
@@ -2740,6 +2754,7 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#121110;color:rgb
     if (!drag) return;
     drag.active = true;
     drag.pending = false;
+    enableDragScrollBlock();
     // Clone element for ghost
     const ghost = ghostRef.current;
     if (ghost) {
@@ -3300,6 +3315,7 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#121110;color:rgb
     const shellLeft = drag.shellLeft;
     const shellTop = drag.shellTop;
     editDragRef.current = null;
+    disableDragScrollBlock();
     setDropTarget(null);
 
     const ghost = ghostRef.current;

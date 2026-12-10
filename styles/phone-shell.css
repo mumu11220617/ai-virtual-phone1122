@@ -297,6 +297,22 @@
 }
 
 /* Swipe layer wraps the icon grid to allow drag-to-switch pages */
+/* ⚠️ 这两个自定义属性必须用 @property 声明成「不继承」。
+   默认的自定义属性是会继承的：--swipe-drag 每帧都在变，继承语义会让浏览器
+   把这层下面的**所有**子孙节点都标记成样式失效、逐一重算——桌面上几百个节点，
+   于是每一次滑动开头都会「顿一下」，然后才跟手（用户实报就是这个症状）。
+   声明成 inherits: false 之后，改它只影响这一层自己的 transform。 */
+@property --swipe-drag {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@property --swipe-page {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
+
 .phone-swipe-layer {
   flex: 1 1 auto;
   min-height: 0;
@@ -321,7 +337,9 @@
    合成器扛不住，手感就像把 120Hz 掉成了 60Hz。手指开始横向滑动时由 JS 挂上
    这个类把模糊全关掉，落位动画结束后再摘掉——静止时的观感完全不变。 */
 .phone-swipe-layer.phone-swipe-cost-cut,
-.phone-swipe-layer.phone-swipe-cost-cut * {
+.phone-swipe-layer.phone-swipe-cost-cut .icon-glyph-box,
+.phone-swipe-layer.phone-swipe-cost-cut .icon-skin-layer,
+.phone-swipe-layer.phone-swipe-cost-cut .widget-glass {
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
 }
