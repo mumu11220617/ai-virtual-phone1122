@@ -90,7 +90,9 @@ type DataManagementProps = {
 
 const ALL_MODULE_IDS = DATA_MODULES.map((module) => module.id);
 // 本地导出是否剥离图片/多媒体。默认不剥离（false）——「全量导出」是默认行为。
-const LOCAL_EXPORT_EXCLUDE_MEDIA_KEY = "ai_phone_local_export_exclude_media_v1";
+// v2：旧键（v1）曾经和云端开关共用同一个视觉位置，容易被人误开还留着；
+// 换键等于一次性重置回「全量」，不让历史状态继续坑人。
+const LOCAL_EXPORT_EXCLUDE_MEDIA_KEY = "ai_phone_local_export_exclude_media_v2";
 
 const MODULE_ICONS: Record<DataModuleId, LucideIcon> = {
   chat: MessageCircle,
@@ -774,8 +776,12 @@ export function DataManagement({ onNotice }: DataManagementProps) {
         <div className="menu-group">
           <div className="menu-item data-readonly-item">
             <div className="menu-label-group">
-              <span className="menu-label">本地导出·不含图片/多媒体</span>
-              <span className="menu-desc">默认关闭，即【全量导出】：壁纸、聊天图片、头像、表情包、美化素材全都带走。打开后只去掉这些大文件（保留角色头像），文件更小、导出更快。云端备份不受这个开关影响。</span>
+              <span className="menu-label">不含图片/多媒体（{localExcludeMedia ? "已开启·只备份文字" : "已关闭·全量备份"}）</span>
+              <span className="menu-desc">
+                {localExcludeMedia
+                  ? "⚠️ 当前只备份文字与配置：壁纸、聊天图片、角色参考图、表情包都不会进包，恢复后是一片空白。要带走所有东西，请把它关掉。"
+                  : "✅ 当前是全量备份：壁纸、聊天图片、头像、表情包、美化素材、角色参考图全都带走。文件会比较大，这是正常的。云端备份不受这个开关影响。"}
+              </span>
             </div>
             <span className="menu-right">
               <Toggle checked={localExcludeMedia} onChange={updateLocalExcludeMedia} />
@@ -1037,8 +1043,14 @@ export function DataManagement({ onNotice }: DataManagementProps) {
             <div className="modal-body" data-ui="modal-body" style={{ textAlign: "left", width: "100%" }}>
               <p className="menu-desc" style={{ marginBottom: 12 }}>
                 {pendingExport.manifest.modules.length} 个模块 · {formatBytes(pendingExport.manifest.totalBytes)}
-                {pendingExport.manifest.mediaExcluded ? " · 不含图片/多媒体" : ""}
+                {pendingExport.manifest.mediaExcluded ? " · 不含图片/多媒体" : " · 含图片/多媒体"}
               </p>
+              {pendingExport.manifest.mediaExcluded && (
+                <p className="menu-desc" style={{ marginBottom: 12, color: "#c2410c" }}>
+                  ⚠️ 这份备份里没有图片：主题壁纸、角色参考图、表情包、朋友圈图都不会被恢复。
+                  想带走所有内容，请取消、关掉上面那个「不含图片/多媒体」开关，再重新导出一次。
+                </p>
+              )}
               <p className="menu-desc">
                 {isIOSBrowser()
                   ? "iOS 需要从系统分享面板保存备份文件。请点击下方按钮，然后选择“存储到文件”。"
