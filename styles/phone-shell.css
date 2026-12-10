@@ -323,11 +323,8 @@
   /* Single source of truth: --swipe-page (React) = current page; --swipe-drag
      (set imperatively while the finger is down) = live offset. */
   transform: translate3d(calc(-100% * var(--swipe-page, 0) + var(--swipe-drag, 0px)), 0, 0);
-  /* 位移完全由 JS 逐帧写 inline transform 控制（见 desktop-shell 的
-     applyPagerOffset / animatePagerTo）。这里绝不能有 transition：
-     一旦有过渡，每一次逐帧写入都会被再平滑一遍 = 跟手变成拖影。
-     松手后的吸附也是 JS 自己缓动的。 */
-  transition: none;
+  /* 落位曲线：快起慢收（iOS 手感）。之前 0.3s/basic 的曲线收得太硬，像“跳”过去 */
+  transition: transform 0.36s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 /* 每一页各自一层：翻页时只是合成层移动，不重排、不重绘 */
