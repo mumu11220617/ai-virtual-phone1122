@@ -1075,8 +1075,12 @@ export function DesktopShell({ initialThemeProfile, initialThemeAssets }: Deskto
   const [currentPageIndex, setCurrentPageIndex] = useState(0);
   // ?perf=1 打开帧耗时仪表（只在客户端判断，避免水合不一致）
   const [perfHudEnabled, setPerfHudEnabled] = useState(false);
+  // ?lite=1 极简绘制模式：用来隔离「绘制成本」和「结构问题」
+  const [liteMode, setLiteMode] = useState(false);
   useEffect(() => {
-    setPerfHudEnabled(new URLSearchParams(window.location.search).get("perf") === "1");
+    const params = new URLSearchParams(window.location.search);
+    setPerfHudEnabled(params.get("perf") === "1");
+    setLiteMode(params.get("lite") === "1");
   }, []);
   const [layout, setLayout] = useState<DesktopLayout>(DEFAULT_LAYOUT);
   // Dock is an ordered icon-id list (max DOCK_MAX), kept disjoint from `layout`.
@@ -4376,6 +4380,7 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#121110;color:rgb
               data-icon-effect={iconEffect}
               data-widget-effect={widgetEffect}
               data-glass-pass={glassPaintPass % 2}
+              data-lite={liteMode ? "1" : undefined}
               data-borders={draftTheme.enableGlobalBorder ? "on" : "off"}
               // 桌面态禁用原生长按菜单：安卓长按图标/组件想拖动时会呼出系统
               // contextmenu 或选中文字，打断拖拽。app 打开时不拦（保留聊天里

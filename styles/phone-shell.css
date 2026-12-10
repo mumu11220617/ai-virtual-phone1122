@@ -424,6 +424,23 @@
     color-mix(in srgb, var(--c-desktop-icon-box, #ffffff) 66%, transparent);
 }
 
+/* ── ?lite=1 极简绘制模式（诊断用）──
+   把翻页层里所有「贵」的绘制全部关掉：阴影、混合模式、滤镜、渐变描边。
+   如果这个模式下翻页明显更顺，说明瓶颈在绘制；如果一样卡，说明不是绘制问题。 */
+.phone-shell[data-lite="1"] .phone-swipe-layer *,
+.phone-shell[data-lite="1"] .phone-swipe-layer {
+  box-shadow: none !important;
+  text-shadow: none !important;
+  mix-blend-mode: normal !important;
+  filter: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+.phone-shell[data-lite="1"] .phone-swipe-layer .icon-glyph-box::before,
+.phone-shell[data-lite="1"] .phone-swipe-layer .icon-glyph-box::after {
+  display: none !important;
+}
+
 /* ── 图标不再各自成层 ──
    一页最多 24 个图标，每个都带 will-change: transform + translateZ(0)，就是
    24 个强制合成层 + 24 张纹理。滚动时合成器要维护这一堆层，安卓反而更卡；
