@@ -4031,14 +4031,11 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#121110;color:rgb
     s.lastX = e.clientX;
     s.lastT = now;
 
-    // 合帧：一帧只写一次位移，120Hz 的事件不会把主线程打满
-    pendingDragPxRef.current = translateX + page * pageWidth;
-    if (dragRafRef.current === 0) {
-      dragRafRef.current = window.requestAnimationFrame(() => {
-        dragRafRef.current = 0;
-        setSwipeDrag(pendingDragPxRef.current);
-      });
-    }
+    // 直接写，不要合帧。
+    // pointermove 本身就是按帧率派发的（120Hz 也就一帧一次），再套一层
+    // requestAnimationFrame 等于白送一帧延迟 —— 手感上就是「手指动了、
+    // 画面慢半拍」，也就是那种说不清的「黏」。这里必须同步写。
+    setSwipeDrag(translateX + page * pageWidth);
   }, [editMode, enterSwipeCostMode, getSwipePageWidth, pageCount, setSwipeDrag]);
 
   const handleSwipeEnd = useCallback((e: React.PointerEvent) => {
