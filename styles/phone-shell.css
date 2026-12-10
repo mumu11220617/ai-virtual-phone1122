@@ -348,18 +348,22 @@
    手指滑动交给浏览器的合成线程，带真实惯性；JS 只同步页码。
    JS 逐帧写 transform 要等主线程，主线程上任何一点事都会变成一次「顿一下」。 */
 .phone-swipe-layer[data-native-pager="1"] {
-  transform: none;
+  transform: translateZ(0);
   transition: none;
   overflow-x: auto;
   overflow-y: hidden;
   scroll-snap-type: x mandatory;
+  scroll-behavior: smooth;
   overscroll-behavior-x: contain;
+  overscroll-behavior-y: none;
   -webkit-overflow-scrolling: touch;
   scrollbar-width: none;
   will-change: scroll-position;
-  /* 直接声明「这里只吃横向手势」，浏览器不用等你滑出一段才判断方向，
-     也就没有那一下「没反应过来」的手感延迟。 */
-  touch-action: pan-x;
+  /* 容器自己一层、每页各一层（见下面 > * 的规则）：
+     位移/滚动时只是合成层移动，不需要重排重绘。这套写法来自 SullyOS
+     的 launcher-pages（用户实测那种顺滑感就是它给的）。 */
+  contain: layout paint;
+  touch-action: pan-x pan-y;
 }
 .phone-swipe-layer[data-native-pager="1"]::-webkit-scrollbar {
   display: none;
@@ -367,7 +371,12 @@
   height: 0;
 }
 .phone-swipe-layer[data-native-pager="1"] > * {
-  scroll-snap-align: start;
+  /* snap-center + snap-always：一次手势只走一页，且落点居中不会偏 */
+  scroll-snap-align: center;
+  scroll-snap-stop: always;
+  /* 每页独立成层，滚动时零重排 */
+  contain: layout;
+  transform: translateZ(0);
 }
 
 /* ── 桌面翻页区：不跑实时毛玻璃 ──

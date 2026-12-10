@@ -3756,7 +3756,7 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#121110;color:rgb
   // ── 原生滚动翻页 ──
   // 手指滑动交给浏览器（合成线程），JS 只负责「滑到哪一页了就同步状态」。
   const nativeScrollRafRef = useRef(0);
-  const nativeAlignTimerRef = useRef<number | null>(null);
+  const scrollSyncedRef = useRef(false);
   const handleNativeScroll = useCallback(() => {
     if (nativeScrollRafRef.current) return;
     nativeScrollRafRef.current = window.requestAnimationFrame(() => {
@@ -3768,29 +3768,55 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#121110;color:rgb
       const bounded = Math.max(0, Math.min(Math.max(0, pageCount - 1), index));
       if (bounded !== currentPageIndexRef.current) {
         currentPageIndexRef.current = bounded;
+        // 这个页码是「滚动」来的，别让跳页 effect 再去写 scrollLeft
+        scrollSyncedRef.current = true;
         setCurrentPageIndex(bounded);
       }
-      // 停手后再对齐一次：scroll-snap 的落点在高 dpr 屏上会有零点几像素的
-      // 残差，表现出来就是「上一页的边还留着一条」。直接钳到整数页宽。
-      if (nativeAlignTimerRef.current !== null) window.clearTimeout(nativeAlignTimerRef.current);
-      nativeAlignTimerRef.current = window.setTimeout(() => {
-        nativeAlignTimerRef.current = null;
-        const layer = swipeLayerRef.current;
-        if (!layer) return;
-        const w = layer.clientWidth || 1;
-        const target = Math.max(0, Math.min(Math.max(0, pageCount - 1), Math.round(layer.scrollLeft / w))) * w;
-        if (Math.abs(layer.scrollLeft - target) > 0.5) layer.scrollLeft = target;
-      }, 160);
     });
   }, [pageCount]);
 
-  useEffect(() => () => {
-    if (nativeAlignTimerRef.current !== null) window.clearTimeout(nativeAlignTimerRef.current);
-  }, []);
+  // 落点微调：等滚动真正停了（scrollend）才对齐到整数页宽。
+  // ⚠️ 千万不能在滚动过程中写 scrollLeft——那会把正在进行的吸附动画打断，
+  // 手感就是「滑到一半顿一下」（之前就这么踩过）。
+  useEffect(() => {
+    if (!NATIVE_PAGER || activeApp) return;
+    const el = swipeLayerRef.current;
+    if (!el) return;
+    const alignIfNearlyThere = () => {
+      const width = el.clientWidth || 1;
+      const index = Math.round(el.scrollLeft / width);
+      const target = index * width;
+      // 只在「已经基本对齐、只差一点点」时补一下，绝不抢正在进行的滚动
+      if (Math.abs(el.scrollLeft - target) > 0.5 && Math.abs(el.scrollLeft - target) < 4) {
+        el.scrollLeft = target;
+      }
+    };
+    let timer: number | null = null;
+    const schedule = () => {
+      if (timer !== null) window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        timer = null;
+        alignIfNearlyThere();
+      }, 220);
+    };
+    el.addEventListener("scrollend", alignIfNearlyThere as EventListener);
+    el.addEventListener("scroll", schedule, { passive: true });
+    return () => {
+      el.removeEventListener("scrollend", alignIfNearlyThere as EventListener);
+      el.removeEventListener("scroll", schedule);
+      if (timer !== null) window.clearTimeout(timer);
+    };
+  }, [activeApp, pageCount]);
 
-  // 代码里主动跳页（点圆点、拖图标到边缘、删页回退…）时把滚动画面对齐过去
+  // 代码里主动跳页（点圆点、拖图标到边缘、删页回退…）时把滚动画面对齐过去。
+  // ⚠️ 必须区分「用户滚动导致的页码变化」和「代码主动跳页」：前者已经在滚了，
+  // 再写 scrollTo 会把正在进行的惯性打断，手感就是一次卡顿。
   useEffect(() => {
     if (!NATIVE_PAGER) return;
+    if (scrollSyncedRef.current) {
+      scrollSyncedRef.current = false;
+      return;
+    }
     const el = swipeLayerRef.current;
     if (!el) return;
     const target = boundedCurrentPageIndex * (el.clientWidth || 1);
@@ -4601,7 +4627,7 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#121110;color:rgb
                       : "phone-workspace"
                 }
                 style={{
-                  touchAction: activeApp ? undefined : editMode ? "none" : NATIVE_PAGER ? "pan-x" : "pan-y",
+                  touchAction: activeApp ? undefined : editMode ? "none" : NATIVE_PAGER ? "pan-x pan-y" : "pan-y",
                   ...(!desktopReady && !activeApp ? { visibility: "hidden" } : {}),
                 }}
                 onPointerDown={handleSwipeStart}
