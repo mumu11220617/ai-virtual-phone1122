@@ -459,6 +459,39 @@ function applySpecIndexes(store: IDBObjectStore, spec: StoreSpec): void {
 async function ensureStores(dbName: string, specs: StoreSpec[]): Promise<IDBDatabase | null> {
   let db = await openDb(dbName);
   if (!db) return null;
+
+  // 全新库：openDb 刚刚隐式建出一个 version=1、零个仓库的空库。
+  // 这里必须「删掉重建、在同一次升级里按 version 1 建好全部仓库」，
+  // 不能走上下面 bump 到 version 2 的分支。
+  //
+  // 原因：聊天 / 设置 / 记忆这些库在代码里是 Dexie 的 version(1) 声明。
+  // 恢复时把库顶到 2，Dexie 之后以 1 打开就会抛 VersionError，于是出现
+  // 「备份显示恢复了，但聊天记录和好友全没了」——数据其实还在库里，
+  // 只是应用读不到（用户实报踩坑）。
+  if (db.objectStoreNames.length === 0 && db.version === 1) {
+    db.close();
+    await new Promise<void>((resolve) => {
+      const request = indexedDB.deleteDatabase(dbName);
+      request.onsuccess = () => resolve();
+      request.onerror = () => resolve();
+      request.onblocked = () => resolve();
+    });
+    return openDb(dbName, 1, (upgradeDb) => {
+      for (const spec of specs) {
+        let store: IDBObjectStore;
+        if (!upgradeDb.objectStoreNames.contains(spec.name)) {
+          store = spec.keyPath === null
+            ? upgradeDb.createObjectStore(spec.name, { autoIncrement: spec.autoIncrement })
+            : upgradeDb.createObjectStore(spec.name, { keyPath: spec.keyPath, autoIncrement: spec.autoIncrement });
+        } else {
+          continue;
+        }
+        applySpecIndexes(store, spec);
+        ensureKnownStoreIndexes(dbName, store);
+      }
+    }, { deadlineMs: 10_000 });
+  }
+
   const existing = new Set(Array.from(db.objectStoreNames));
   const missing = specs.filter((s) => !existing.has(s.name));
   // Only repair the memory store when its indexes are actually missing.
@@ -639,6 +672,20 @@ export async function importSource(
       }
     }
   } finally {
+    // 写完按仓库复核条数：宁可当场报差异，也不要让用户以为「恢复成功」，
+    // 换个浏览器（或重启后）才发现整块数据其实是空的。
+    for (const storePayload of payload.stores) {
+      if (!db.objectStoreNames.contains(storePayload.name) || storePayload.records.length === 0) continue;
+      try {
+        const tx = db.transaction(storePayload.name, "readonly");
+        const count = await runRequest(tx.objectStore(storePayload.name).count());
+        if (count < storePayload.records.length) {
+          result.errors.push(`${payload.dbName}.${storePayload.name}: 复核不一致（备份 ${storePayload.records.length} 条，实际写入 ${count} 条）`);
+        }
+      } catch {
+        // 复核失败不影响已写入的数据，忽略
+      }
+    }
     db.close();
   }
 

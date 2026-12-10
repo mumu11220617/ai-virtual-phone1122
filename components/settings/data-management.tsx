@@ -89,6 +89,8 @@ type DataManagementProps = {
 };
 
 const ALL_MODULE_IDS = DATA_MODULES.map((module) => module.id);
+// 本地导出是否剥离图片/多媒体。默认不剥离（false）——「全量导出」是默认行为。
+const LOCAL_EXPORT_EXCLUDE_MEDIA_KEY = "ai_phone_local_export_exclude_media_v1";
 
 const MODULE_ICONS: Record<DataModuleId, LucideIcon> = {
   chat: MessageCircle,
@@ -294,6 +296,24 @@ export function DataManagement({ onNotice }: DataManagementProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [cloudConfig, setCloudConfig] = useState<CloudBackupConfig>(DEFAULT_CLOUD_BACKUP_CONFIG);
+  // 本地导出默认「全量」：壁纸、聊天图、头像、表情包、美化素材一律带走。
+  // 以前直接复用云端备份的 excludeMedia（默认 true），于是本地文件天生缺图，
+  // 换浏览器恢复出来是一片空白的美化——用户实报踩坑。要省体积可手动打开。
+  const [localExcludeMedia, setLocalExcludeMedia] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem(LOCAL_EXPORT_EXCLUDE_MEDIA_KEY) === "1";
+    } catch {
+      return false;
+    }
+  });
+  const updateLocalExcludeMedia = (checked: boolean) => {
+    setLocalExcludeMedia(checked);
+    try {
+      window.localStorage.setItem(LOCAL_EXPORT_EXCLUDE_MEDIA_KEY, checked ? "1" : "0");
+    } catch {
+      // 存不下就算了，本次会话仍然生效
+    }
+  };
   const [cloudBackingUp, setCloudBackingUp] = useState(false);
   const [cloudProgress, setCloudProgress] = useState<{ percent: number; detail: string } | null>(null);
   const [cloudState, setCloudState] = useState<CloudBackupState>({});
@@ -454,7 +474,7 @@ export function DataManagement({ onNotice }: DataManagementProps) {
 
   const executeExport = (moduleIds: DataModuleId[]) => runAction("导出中", async () => {
     // 本地文件带上云服务连接信息：恢复后云备份直接是通的，不用再走一遍部署
-    const { blob, manifest, warnings } = await createBackupBlob(moduleIds, { excludeMedia: cloudConfig.excludeMedia, includeCloudCredentials: true });
+    const { blob, manifest, warnings } = await createBackupBlob(moduleIds, { excludeMedia: localExcludeMedia, includeCloudCredentials: true });
     const note = manifest.mediaExcluded ? "（不含图片/多媒体）" : "";
     // 导出侧不静默：数据库打不开 / 关键模块 0 记录必须当面告知，
     // 否则用户会带着一个"看起来成功、实际缺整库"的备份走（用户实报踩坑）
@@ -749,10 +769,10 @@ export function DataManagement({ onNotice }: DataManagementProps) {
           <div className="menu-item data-readonly-item">
             <div className="menu-label-group">
               <span className="menu-label">本地导出·不含图片/多媒体</span>
-              <span className="menu-desc">仅【本地导出备份文件】生效：去掉壁纸、聊天图、朋友圈图等大文件（保留角色头像），文件更小、导出不卡。云端备份已支持分片上传，会完整备份图片，不受此开关影响。</span>
+              <span className="menu-desc">默认关闭，即【全量导出】：壁纸、聊天图片、头像、表情包、美化素材全都带走。打开后只去掉这些大文件（保留角色头像），文件更小、导出更快。云端备份不受这个开关影响。</span>
             </div>
             <span className="menu-right">
-              <Toggle checked={cloudConfig.excludeMedia} onChange={(checked) => updateCloud({ excludeMedia: checked })} />
+              <Toggle checked={localExcludeMedia} onChange={updateLocalExcludeMedia} />
             </span>
           </div>
           <div className="menu-item data-readonly-item">
