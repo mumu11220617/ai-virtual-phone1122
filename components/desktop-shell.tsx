@@ -1196,17 +1196,21 @@ export function DesktopShell({ initialThemeProfile, initialThemeAssets }: Deskto
     deltaX: number;
     /** 手指按下时缓存的页宽，避免每次 pointermove 都触发布局读取 */
     pageWidth: number;
+    /** 手势起始页：pointercancel / 不翻页时用它回到原位 */
+    startPage: number;
     locked: "x" | "y" | null;
     pointerId: number | null;
-    /** 速度采样：上一次的 x 与时间戳，用来判断「轻甩」 */
-    lastX: number;
-    lastT: number;
-    velocity: number;
-  }>({ startX: 0, startY: 0, deltaX: 0, pageWidth: 0, locked: null, pointerId: null, lastX: 0, lastT: 0, velocity: 0 });
+    /** 速度采样窗口：[{x, t}]，只取最近 ~120ms */
+    samples: { x: number; t: number }[];
+  }>({ startX: 0, startY: 0, deltaX: 0, pageWidth: 0, startPage: 0, locked: null, pointerId: null, samples: [] });
   const swipeLayerRef = useRef<HTMLDivElement | null>(null);
-  // 拖动位移合帧：120Hz 的 pointermove 不能一次一写样式
-  const dragRafRef = useRef(0);
+  // 分页器位移（px，向左为正）与自绘缓动
+  const pagerOffsetRef = useRef(0);
+  const pagerRafRef = useRef(0);
+  const pagerDraggingRef = useRef(false);
+  // 拖动位移合帧：同一帧内只写一次，保留最新坐标
   const pendingDragPxRef = useRef(0);
+  const dragRafRef = useRef(0);
   // 滑动期性能模式的定时器：松手后等落位动画结束再把毛玻璃恢复回去
   const swipeCostTimerRef = useRef<number | null>(null);
 
@@ -3768,6 +3772,60 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#121110;color:rgb
     swipeLayerRef.current?.style.setProperty("--swipe-drag", `${px}px`);
   }, []);
 
+  // ── 分页器（JS 驱动位移 + 自绘缓动）──
+  // 关键点：位移只由这里写，React state 只负责「当前是第几页」。
+  // 以前松手时是「先把 --swipe-drag 归零（页面瞬间弹回旧位置）+ 下一帧才改页码」，
+  // 中间那一帧就是「先顿一下再跳过去」的来源。
+  const applyPagerOffset = useCallback((px: number) => {
+    const el = swipeLayerRef.current;
+    if (!el) return;
+    pagerOffsetRef.current = px;
+    el.style.transform = `translate3d(${-px}px, 0, 0)`;
+  }, []);
+
+  const stopPagerAnim = useCallback(() => {
+    if (pagerRafRef.current) {
+      window.cancelAnimationFrame(pagerRafRef.current);
+      pagerRafRef.current = 0;
+    }
+  }, []);
+
+  const animatePagerTo = useCallback((to: number, duration = 320) => {
+    stopPagerAnim();
+    const from = pagerOffsetRef.current;
+    if (Math.abs(to - from) < 0.5) {
+      applyPagerOffset(to);
+      return;
+    }
+    const start = performance.now();
+    // ease-out-cubic：起手快、收尾稳，观感上接近 iOS 的吸附
+    const ease = (t: number) => 1 - Math.pow(1 - t, 3);
+    const step = (now: number) => {
+      const t = Math.min(1, (now - start) / duration);
+      applyPagerOffset(from + (to - from) * ease(t));
+      pagerRafRef.current = t < 1 ? window.requestAnimationFrame(step) : 0;
+    };
+    pagerRafRef.current = window.requestAnimationFrame(step);
+  }, [applyPagerOffset, stopPagerAnim]);
+
+  useEffect(() => () => stopPagerAnim(), [stopPagerAnim]);
+
+  // 外部改页（点圆点、拖图标到边缘、删掉一页）时把位移缓动过去。
+  // 拖动中不接管，避免和手指抢。
+  const pagerInitedRef = useRef(false);
+  useEffect(() => {
+    const width = pageWidthRef.current || swipeLayerRef.current?.clientWidth || 0;
+    if (!width) return;
+    const target = boundedCurrentPageIndex * width;
+    if (!pagerInitedRef.current) {
+      pagerInitedRef.current = true;
+      applyPagerOffset(target);
+      return;
+    }
+    if (pagerDraggingRef.current) return;
+    animatePagerTo(target);
+  }, [boundedCurrentPageIndex, applyPagerOffset, animatePagerTo]);
+
   // ── 滑动期性能模式 ──
   // 桌面一页最多 24 个毛玻璃图标（backdrop-filter: blur(22px)）+ 若干玻璃组件。
   // 整层位移时，每一块模糊都得逐帧重新采样它背后的内容，安卓合成器扛不住，
@@ -3882,6 +3940,9 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#121110;color:rgb
   const handleSwipeStart = useCallback((e: React.PointerEvent) => {
     if (activeApp) return;
     if (editMode && editDragRef.current) return;
+    // 多指保护：已经有一根手指在负责手势时，第二根手指不许劫持状态
+    // （以前直接覆盖 pointerId，等于第二根手指把整个翻页状态重置了一半）
+    if (swipeRef.current.pointerId !== null) return;
     // Track tap on empty for "exit edit" detection
     if (editMode) {
       editTapRef.current = { pointerId: e.pointerId, x: e.clientX, y: e.clientY };
@@ -3891,18 +3952,20 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#121110;color:rgb
     s.startX = e.clientX;
     s.startY = e.clientY;
     s.deltaX = 0;
-    s.pageWidth = 0;
     s.locked = null;
     s.pointerId = e.pointerId;
-    s.lastX = e.clientX;
-    s.lastT = e.timeStamp || performance.now();
-    s.velocity = 0;
     // 手势开始前就有的页宽（静止时量的），中途不再读布局
     s.pageWidth = pageWidthRef.current;
+    s.startPage = currentPageIndexRef.current;
+    s.samples = [{ x: e.clientX, t: e.timeStamp || performance.now() }];
+    // 手指按下就停掉正在进行的吸附动画：否则动画还在推位移，
+    // 手指又在算相对位移，两者打架 → 手感「黏」
+    stopPagerAnim();
+    pagerDraggingRef.current = true;
     if (NATIVE_PAGER) gestureStartIndexRef.current = currentPageIndexRef.current;
     // Suppress the settle transition for 1:1 finger tracking while dragging.
     swipeLayerRef.current?.classList.add("phone-swipe-dragging");
-  }, [activeApp, editMode]);
+  }, [activeApp, editMode, stopPagerAnim]);
 
   // ── 状态栏颜色自适应：检测当前背景亮度 ──
   useEffect(() => {
@@ -3991,10 +4054,14 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#121110;color:rgb
     const dy = e.clientY - s.startY;
 
     if (s.locked === null) {
-      if (Math.abs(dx) > 3 || Math.abs(dy) > 3) {
-        // 死区从 6px 收到 3px：手指一动就必须开始跟手，否则那几帧不动
-        // 就是手感上的「顿一下」（120Hz 下 6px 大约要 2~3 帧）
-        s.locked = Math.abs(dx) >= Math.abs(dy) ? "x" : "y";
+      const adx = Math.abs(dx);
+      const ady = Math.abs(dy);
+      if (adx > 4 || ady > 4) {
+        // 方向判定：横向要明显压过纵向（1.1 倍）才认定为翻页，
+        // 否则稍微斜一点的手势会被误锁成横向，竖向操作全被吞掉。
+        // 但快速横划（>10px 且几乎不含纵向）直接锁，避免死区。
+        const horizontal = adx > 10 && ady < adx * 0.4;
+        s.locked = (horizontal || adx >= ady * 1.1) ? "x" : "y";
         if (s.locked === "x") {
           (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
           // 页宽已经在手势开始前量好了（ResizeObserver），这里绝不读布局：
@@ -4008,35 +4075,31 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#121110;color:rgb
 
     if (s.locked !== "x") return;
 
-    // Compute the pixel position from the committed page + finger delta, with
-    // rubber-banding past the first/last page, then express it as an offset from
-    // the current page's base (= the --swipe-drag CSS var).
     const pageWidth = s.pageWidth || getSwipePageWidth();
-    const page = currentPageIndexRef.current;
-    let translateX = -page * pageWidth + dx;
-    const minTranslateX = -Math.max(0, pageCount - 1) * pageWidth;
-    if (translateX > 0) translateX *= 0.25;
-    if (translateX < minTranslateX) translateX = minTranslateX + (translateX - minTranslateX) * 0.25;
+    const page = s.startPage;
+    // 位移 = 起始页基准 - 手指位移（手指往左 → dx<0 → 位移增大）
+    let offset = page * pageWidth - dx;
+    const maxOffset = Math.max(0, pageCount - 1) * pageWidth;
+    if (offset < 0) offset *= 0.25;
+    if (offset > maxOffset) offset = maxOffset + (offset - maxOffset) * 0.25;
 
     s.deltaX = dx;
 
-    // 速度采样（px/ms）：轻甩一下就该翻页，不该要求「很用力」
+    // 速度采样：只保留最近 120ms 的点，抬手时用窗口算速度，
+    // 避免「最后一帧抖动」或「停下再松手」被当成甩动
     const now = e.timeStamp || performance.now();
-    const dt = now - s.lastT;
-    if (dt > 0) {
-      const instant = (e.clientX - s.lastX) / dt;
-      // 轻微平滑，避免最后一帧抖动主导判断
-      s.velocity = s.velocity * 0.4 + instant * 0.6;
-    }
-    s.lastX = e.clientX;
-    s.lastT = now;
+    s.samples.push({ x: e.clientX, t: now });
+    if (s.samples.length > 8) s.samples.shift();
 
-    // 直接写，不要合帧。
-    // pointermove 本身就是按帧率派发的（120Hz 也就一帧一次），再套一层
-    // requestAnimationFrame 等于白送一帧延迟 —— 手感上就是「手指动了、
-    // 画面慢半拍」，也就是那种说不清的「黏」。这里必须同步写。
-    setSwipeDrag(translateX + page * pageWidth);
-  }, [editMode, enterSwipeCostMode, getSwipePageWidth, pageCount, setSwipeDrag]);
+    // 合帧：同一帧内多次 pointermove 只写一次样式，且以最新坐标为准
+    pendingDragPxRef.current = offset;
+    if (dragRafRef.current === 0) {
+      dragRafRef.current = window.requestAnimationFrame(() => {
+        dragRafRef.current = 0;
+        applyPagerOffset(pendingDragPxRef.current);
+      });
+    }
+  }, [editMode, applyPagerOffset, getSwipePageWidth, pageCount]);
 
   const handleSwipeEnd = useCallback((e: React.PointerEvent) => {
     // Clear long-press
@@ -4075,25 +4138,52 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#121110;color:rgb
     const s = swipeRef.current;
     if (s.pointerId === null || s.pointerId !== e.pointerId) return;
     s.pointerId = null;
+    pagerDraggingRef.current = false;
+
+    // pointercancel / lostpointercapture 不是「用户完成了这次滑动」：
+    // 系统抢走手势（来电、通知栏、多指、返回手势……）时必须回到起始页，
+    // 按位移翻页会变成「没滑完却翻了页」，这也是手感错乱的来源之一。
+    const cancelled = e.type !== "pointerup";
+    try {
+      (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
+    } catch {
+      // 没捕获 / 已释放，忽略
+    }
 
     const dx = s.deltaX;
-    s.deltaX = 0;
-    const pageWidth = s.pageWidth || getSwipePageWidth();
+    const pageWidth = s.pageWidth || pageWidthRef.current || getSwipePageWidth();
     const swipeThreshold = Math.max(SWIPE_MIN_THRESHOLD, pageWidth * SWIPE_THRESHOLD_RATIO);
 
-    // 位移够了 或者 甩得够快 —— 二选一就翻页（轻甩也能翻，不用用力）
-    const velocity = s.velocity;
-    const flipByDistance = Math.abs(dx) > swipeThreshold;
-    const flipByVelocity = Math.abs(velocity) > SWIPE_VELOCITY_THRESHOLD;
-    const page = currentPageIndexRef.current;
+    // 速度只取「抬手前 120ms」的窗口；若抬手前 100ms 内已经没有移动，
+    // 说明用户是「停住再松手」，此时速度必须归零，不能因为最后一帧抖动就翻页。
+    let velocity = 0;
+    const samples = s.samples;
+    if (samples.length >= 2) {
+      const endTs = samples[samples.length - 1].t;
+      const recent = samples.filter((item) => endTs - item.t <= 120);
+      const first = recent[0];
+      const last = recent[recent.length - 1];
+      const dt = last.t - first.t;
+      if (dt > 0) velocity = (last.x - first.x) / dt;
+      const liftGap = (e.timeStamp || performance.now()) - endTs;
+      if (liftGap > 100) velocity = 0;
+    }
+    s.samples = [];
+    s.deltaX = 0;
+
+    const page = s.startPage;
+    const maxPage = Math.max(0, pageCount - 1);
     let targetPageIndex = page;
-    if (flipByDistance || flipByVelocity) {
-      // 方向优先用位移（更符合直觉），位移太小时用速度
-      const directionSource = flipByDistance ? dx : velocity;
-      targetPageIndex = Math.min(
-        Math.max(0, pageCount - 1),
-        Math.max(0, page + (directionSource < 0 ? 1 : -1)),
-      );
+
+    if (!cancelled) {
+      const flipByDistance = Math.abs(dx) > swipeThreshold;
+      const flipByVelocity = Math.abs(velocity) > SWIPE_VELOCITY_THRESHOLD;
+      if (flipByDistance || flipByVelocity) {
+        // 位移够了就按位移方向，位移不够才看速度方向
+        const direction = (flipByDistance ? dx : velocity) < 0 ? 1 : -1;
+        // 一次手势最多翻一页
+        targetPageIndex = Math.min(maxPage, Math.max(0, page + direction));
+      }
     }
 
     // 取消还没落地的拖动帧，避免松手后又被上一帧拽回去
@@ -4102,12 +4192,16 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#121110;color:rgb
       dragRafRef.current = 0;
     }
 
-    // Re-enable the transition, clear the finger offset, and commit the page.
-    // currentPageIndex is the single source of truth → CSS settles to it, no race.
     swipeLayerRef.current?.classList.remove("phone-swipe-dragging");
-    setSwipeDrag(0);
-    if (targetPageIndex !== page) setCurrentPageIndex(targetPageIndex);
-  }, [editMode, exitSwipeCostMode, getSwipePageWidth, pageCount, setSwipeDrag]);
+    // 页码（底部圆点等）先更新；位移由自绘缓动从「手指当前所在位置」直接滑到
+    // 目标页。以前这里是「先把 --swipe-drag 归零 → 页面瞬间弹回旧页 → 下一帧
+    // 才改页码」，中间那一帧就是用户说的「先顿一下再跳过去」。
+    if (targetPageIndex !== currentPageIndexRef.current) {
+      currentPageIndexRef.current = targetPageIndex;
+      setCurrentPageIndex(targetPageIndex);
+    }
+    animatePagerTo(targetPageIndex * pageWidth);
+  }, [editMode, animatePagerTo, getSwipePageWidth, pageCount]);
 
   const handleCloseXiaohongshu = useCallback((isBusy?: boolean) => {
     const shouldKeepMounted = isBusy ?? xiaohongshuBusy;
@@ -4726,6 +4820,7 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#121110;color:rgb
                 onPointerMove={handleSwipeMove}
                 onPointerUp={handleSwipeEnd}
                 onPointerCancel={handleSwipeEnd}
+                onLostPointerCapture={handleSwipeEnd}
               >
                 {/* Edit mode Done button */}
                 {editMode && !activeApp && (
@@ -5008,6 +5103,7 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#121110;color:rgb
                   onPointerMove={handleSwipeMove}
                   onPointerUp={handleSwipeEnd}
                   onPointerCancel={handleSwipeEnd}
+                  onLostPointerCapture={handleSwipeEnd}
                 >
                   {dockSkinUrl && (
                     <span className="dock-skin-layer" style={{ backgroundImage: `url("${dockSkinUrl}")` }} />
