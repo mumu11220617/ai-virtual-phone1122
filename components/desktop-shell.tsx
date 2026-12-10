@@ -3756,6 +3756,7 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#121110;color:rgb
   // ── 原生滚动翻页 ──
   // 手指滑动交给浏览器（合成线程），JS 只负责「滑到哪一页了就同步状态」。
   const nativeScrollRafRef = useRef(0);
+  const nativeAlignTimerRef = useRef<number | null>(null);
   const handleNativeScroll = useCallback(() => {
     if (nativeScrollRafRef.current) return;
     nativeScrollRafRef.current = window.requestAnimationFrame(() => {
@@ -3769,8 +3770,23 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#121110;color:rgb
         currentPageIndexRef.current = bounded;
         setCurrentPageIndex(bounded);
       }
+      // 停手后再对齐一次：scroll-snap 的落点在高 dpr 屏上会有零点几像素的
+      // 残差，表现出来就是「上一页的边还留着一条」。直接钳到整数页宽。
+      if (nativeAlignTimerRef.current !== null) window.clearTimeout(nativeAlignTimerRef.current);
+      nativeAlignTimerRef.current = window.setTimeout(() => {
+        nativeAlignTimerRef.current = null;
+        const layer = swipeLayerRef.current;
+        if (!layer) return;
+        const w = layer.clientWidth || 1;
+        const target = Math.max(0, Math.min(Math.max(0, pageCount - 1), Math.round(layer.scrollLeft / w))) * w;
+        if (Math.abs(layer.scrollLeft - target) > 0.5) layer.scrollLeft = target;
+      }, 160);
     });
-  }, [enterSwipeCostMode, exitSwipeCostMode, pageCount]);
+  }, [pageCount]);
+
+  useEffect(() => () => {
+    if (nativeAlignTimerRef.current !== null) window.clearTimeout(nativeAlignTimerRef.current);
+  }, []);
 
   // 代码里主动跳页（点圆点、拖图标到边缘、删页回退…）时把滚动画面对齐过去
   useEffect(() => {

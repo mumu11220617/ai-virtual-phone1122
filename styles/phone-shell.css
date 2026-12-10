@@ -368,7 +368,6 @@
 }
 .phone-swipe-layer[data-native-pager="1"] > * {
   scroll-snap-align: start;
-  scroll-snap-stop: always;
 }
 
 /* ── 桌面翻页区：不跑实时毛玻璃 ──
