@@ -3763,6 +3763,8 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#121110;color:rgb
   // 手指滑动交给浏览器（合成线程），JS 只负责「滑到哪一页了就同步状态」。
   const nativeScrollRafRef = useRef(0);
   const scrollSyncedRef = useRef(false);
+  // 这次手势是从哪一页开始的（用来保证一次手势最多翻一页）
+  const gestureStartIndexRef = useRef<number | null>(null);
   const handleNativeScroll = useCallback(() => {
     if (nativeScrollRafRef.current) return;
     nativeScrollRafRef.current = window.requestAnimationFrame(() => {
@@ -3781,34 +3783,45 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#121110;color:rgb
     });
   }, [pageCount]);
 
-  // 落点微调：等滚动真正停了（scrollend）才对齐到整数页宽。
-  // ⚠️ 千万不能在滚动过程中写 scrollLeft——那会把正在进行的吸附动画打断，
-  // 手感就是「滑到一半顿一下」（之前就这么踩过）。
+  // 落点由我们自己缓动过去。
+  // 触摸时关掉了 CSS 吸附（它会在拖动过程中插手，手感像跳绳），
+  // 所以这里负责：滚动停下来 → 找到最近的页 → 最多只走一页 → 平滑滚过去。
   useEffect(() => {
     if (!NATIVE_PAGER || activeApp) return;
     const el = swipeLayerRef.current;
     if (!el) return;
-    const alignIfNearlyThere = () => {
-      const width = el.clientWidth || 1;
-      const index = Math.round(el.scrollLeft / width);
-      const target = index * width;
-      // 只在「已经基本对齐、只差一点点」时补一下，绝不抢正在进行的滚动
-      if (Math.abs(el.scrollLeft - target) > 0.5 && Math.abs(el.scrollLeft - target) < 4) {
-        el.scrollLeft = target;
-      }
-    };
     let timer: number | null = null;
+    const settle = () => {
+      const width = el.clientWidth || 1;
+      const maxIndex = Math.max(0, pageCount - 1);
+      let index = Math.round(el.scrollLeft / width);
+      const start = gestureStartIndexRef.current;
+      // 一次手势最多翻一页：手滑太用力甩过两页就收回来一页
+      if (start !== null && Math.abs(index - start) > 1) {
+        index = start + Math.sign(index - start);
+      }
+      index = Math.max(0, Math.min(maxIndex, index));
+      const target = index * width;
+      if (Math.abs(el.scrollLeft - target) > 0.5) {
+        // 这次滚动是我们发起的，别让「跳页 effect」再补一刀
+        scrollSyncedRef.current = true;
+        currentPageIndexRef.current = index;
+        setCurrentPageIndex(index);
+        el.scrollTo({ left: target, behavior: "smooth" });
+      }
+      gestureStartIndexRef.current = null;
+    };
     const schedule = () => {
       if (timer !== null) window.clearTimeout(timer);
       timer = window.setTimeout(() => {
         timer = null;
-        alignIfNearlyThere();
-      }, 220);
+        settle();
+      }, 140);
     };
-    el.addEventListener("scrollend", alignIfNearlyThere as EventListener);
+    el.addEventListener("scrollend", schedule as EventListener);
     el.addEventListener("scroll", schedule, { passive: true });
     return () => {
-      el.removeEventListener("scrollend", alignIfNearlyThere as EventListener);
+      el.removeEventListener("scrollend", schedule as EventListener);
       el.removeEventListener("scroll", schedule);
       if (timer !== null) window.clearTimeout(timer);
     };
@@ -3846,6 +3859,7 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#121110;color:rgb
     s.pageWidth = 0;
     s.locked = null;
     s.pointerId = e.pointerId;
+    if (NATIVE_PAGER) gestureStartIndexRef.current = currentPageIndexRef.current;
     // Suppress the settle transition for 1:1 finger tracking while dragging.
     swipeLayerRef.current?.classList.add("phone-swipe-dragging");
   }, [activeApp, editMode]);

@@ -352,7 +352,11 @@
   transition: none;
   overflow-x: auto;
   overflow-y: hidden;
-  scroll-snap-type: x mandatory;
+  /* ⚠️ 触摸时不要开 CSS 吸附。mandatory 会在你拖动的过程中就插手吸附，
+     表现就是「先轻轻动一下，再跳过去」——像跳绳。落点交给 JS 在滚动结束后
+     自己缓动过去（见 desktop-shell 的 settle 逻辑）。
+     鼠标/触控板那种精确指针仍然用 CSS 吸附（见文件下方媒体查询）。 */
+  scroll-snap-type: none;
   scroll-behavior: smooth;
   overscroll-behavior-x: contain;
   overscroll-behavior-y: none;
@@ -371,12 +375,19 @@
   height: 0;
 }
 .phone-swipe-layer[data-native-pager="1"] > * {
-  /* snap-center + snap-always：一次手势只走一页，且落点居中不会偏 */
+  /* 落点居中，配合下面的 fine pointer 吸附使用 */
   scroll-snap-align: center;
   scroll-snap-stop: always;
   /* 每页独立成层，滚动时零重排 */
   contain: layout;
   transform: translateZ(0);
+}
+
+/* 精确指针（鼠标、触控板）没有触摸惯性，交给 CSS 吸附最省事 */
+@media (hover: hover) and (pointer: fine) {
+  .phone-swipe-layer[data-native-pager="1"] {
+    scroll-snap-type: x mandatory;
+  }
 }
 
 /* ── 桌面翻页区：不跑实时毛玻璃 ──
