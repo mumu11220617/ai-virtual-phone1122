@@ -6,7 +6,8 @@ export type MomentPost = {
     authorType: "user" | "character";
     authorId: string;               // characterId or "user"
     content: string;
-    photoUrl?: string;              // user-uploaded base64 image
+    photoUrl?: string;              // 第一张图（兼容旧数据 / AI 生成图仍走这条）
+    photoUrls?: string[];           // 用户发多图时的完整列表（最多 9 张），有值时优先使用
     photoDescription?: string;      // AI-generated photo description (for placeholder rendering)
     photoUseReferenceImage?: boolean; // AI-generated photo should use character reference image
     photoGenerationStatus?: "pending" | "failed" | "generated";

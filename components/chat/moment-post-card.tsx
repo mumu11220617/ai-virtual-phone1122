@@ -64,6 +64,9 @@ export function MomentPostCard({ post, onUpdate, onRequestDelete, onOpenCommentC
 
     // Resolve asset:// photo URLs from IndexedDB
     const [resolvedPhotoUrl, setResolvedPhotoUrl] = useState<string | null>(null);
+    // 多图（九宫格）：photoUrls 有 2 张以上才启用，单图仍走上面那条老路径
+    const [resolvedPhotoUrls, setResolvedPhotoUrls] = useState<string[]>([]);
+    const [photoViewerIndex, setPhotoViewerIndex] = useState<number | null>(null);
     useEffect(() => {
         let cancelled = false;
 
@@ -86,6 +89,31 @@ export function MomentPostCard({ post, onUpdate, onRequestDelete, onOpenCommentC
             cancelled = true;
         };
     }, [post.photoUrl]);
+
+    // 多图九宫格：photoUrls 有 2 张以上时接管渲染，单图仍走上面那条老路径
+    useEffect(() => {
+        const list = post.photoUrls ?? [];
+        if (list.length <= 1) {
+            setResolvedPhotoUrls([]);
+            return;
+        }
+        let cancelled = false;
+        void (async () => {
+            const out: string[] = [];
+            for (const url of list) {
+                if (url.startsWith("asset://")) {
+                    const resolved = await getChatImageFromIndexedDB(url.slice(8));
+                    if (resolved) out.push(resolved);
+                } else {
+                    out.push(url);
+                }
+            }
+            if (!cancelled) setResolvedPhotoUrls(out);
+        })();
+        return () => {
+            cancelled = true;
+        };
+    }, [post.photoUrls]);
 
     // 如果落库状态为 pending 但实际并没有任何异步任务在跑（比如被刷新/大退杀掉了），
     // 且帖子本身已有正常 photoUrl，将残留的 pending 复位，防止变成僵尸任务。
@@ -374,9 +402,24 @@ export function MomentPostCard({ post, onUpdate, onRequestDelete, onOpenCommentC
             {/* Photo area —— 四块内容全无时整个容器不渲染：空壳会照样吃掉自己的下边距
                 （flex 容器不会自塌陷），无配图的帖子正文和时间行之间就凭空多出一截，看着像空了一行。
                 间距用 mb-3 与卡片其余部分（头像行/正文/位置）对齐，media 原本的 mb-5 是全卡唯一的孤例。 */}
-            {(resolvedPhotoUrl || fallbackPhotoDescription) && (
+            {(resolvedPhotoUrl || resolvedPhotoUrls.length > 0 || fallbackPhotoDescription) && (
             <div className="feed-post-media mb-3 w-full flex flex-col gap-2">
-                {resolvedPhotoUrl && (
+                {resolvedPhotoUrls.length > 1 && (
+                    <div className={`feed-post-photo-grid n${Math.min(resolvedPhotoUrls.length, 9)}`}>
+                        {resolvedPhotoUrls.map((url, index) => (
+                            <button
+                                key={`${post.id}-photo-${index}`}
+                                type="button"
+                                className="feed-post-photo-cell"
+                                onClick={(e) => { e.stopPropagation(); setPhotoViewerIndex(index); }}
+                                aria-label={`查看第 ${index + 1} 张图`}
+                            >
+                                <img src={url} alt="" loading="lazy" />
+                            </button>
+                        ))}
+                    </div>
+                )}
+                {resolvedPhotoUrl && resolvedPhotoUrls.length <= 1 && (
                     <MediaImageWithPreview
                         url={resolvedPhotoUrl}
                         title=""
@@ -466,6 +509,17 @@ export function MomentPostCard({ post, onUpdate, onRequestDelete, onOpenCommentC
                     message={photoFailureNotice}
                     onClose={() => setPhotoFailureNotice("")}
                 />
+            )}
+
+            {/* 九宫格点开的原图查看：点任意位置关闭 */}
+            {photoViewerIndex !== null && resolvedPhotoUrls[photoViewerIndex] && (
+                <div
+                    className="feed-post-photo-viewer"
+                    role="presentation"
+                    onClick={(e) => { e.stopPropagation(); setPhotoViewerIndex(null); }}
+                >
+                    <img src={resolvedPhotoUrls[photoViewerIndex]} alt="" />
+                </div>
             )}
 
             {editingPostOpen && typeof document !== "undefined" && createPortal(

@@ -397,18 +397,27 @@ async function compactDataUrlToThemeAsset(dataUrl: string): Promise<{ ref: strin
   };
 }
 
+/** 一条动态里的所有图片引用（多图九宫格 + 旧单图字段） */
+function momentPhotoRefs(post: { photoUrl?: string; photoUrls?: string[] }): string[] {
+  const refs = [...(post.photoUrls ?? [])];
+  if (post.photoUrl && !refs.includes(post.photoUrl)) refs.unshift(post.photoUrl);
+  return refs;
+}
+
 async function runMomentImageMaintenance(result: MediaMaintenanceResult, nowMs: number, nowIso: string): Promise<void> {
   await hydrateMomentsStorage().catch(() => undefined);
   const posts = await momentsDb.posts.toArray().catch(() => []);
   for (const post of posts) {
-    if (!post.photoUrl) continue;
+    const photoRefs = momentPhotoRefs(post);
+    if (!photoRefs.length) continue;
     if (isOlderThan(post.createdAt, CLEAN_AFTER_MS, nowMs)) {
-      const updated = updateMomentPost(post.id, { photoUrl: undefined, photoCleanedAt: nowIso });
+      const updated = updateMomentPost(post.id, { photoUrl: undefined, photoUrls: undefined, photoCleanedAt: nowIso });
       if (updated) await momentsDb.posts.put(updated);
-      result.freedBytes += estimateValueBytes(post.photoUrl);
+      for (const ref of photoRefs) result.freedBytes += estimateValueBytes(ref);
       result.momentImagesCleaned += 1;
       continue;
     }
+    if (!post.photoUrl) continue;
     if (post.photoCompressedAt || !isOlderThan(post.createdAt, COMPRESS_AFTER_MS, nowMs)) continue;
     const assetId = themeAssetIdFromUrl(post.photoUrl);
     if (assetId) {

@@ -378,11 +378,16 @@ async function clearMomentsImages(keepDays?: number): Promise<StorageClearResult
   let freedBytes = 0;
   let strippedThemeAssetRefs = false;
   for (const post of posts) {
-    if (!post.photoUrl) continue;
+    // 多图（九宫格）与旧单图字段合并去重：任何一张引用都要计入并清空
+    const photoRefs = [...(post.photoUrls ?? [])];
+    if (post.photoUrl && !photoRefs.includes(post.photoUrl)) photoRefs.unshift(post.photoUrl);
+    if (!photoRefs.length) continue;
     if (!isBeforeCutoff(post.createdAt, cutoff)) continue;
-    if (themeAssetIdFromUrl(post.photoUrl)) strippedThemeAssetRefs = true;
-    else freedBytes += estimateValueBytes(post.photoUrl);
-    const updated = updateMomentPost(post.id, { photoUrl: undefined, photoCleanedAt: nowIso });
+    for (const ref of photoRefs) {
+      if (themeAssetIdFromUrl(ref)) strippedThemeAssetRefs = true;
+      else freedBytes += estimateValueBytes(ref);
+    }
+    const updated = updateMomentPost(post.id, { photoUrl: undefined, photoUrls: undefined, photoCleanedAt: nowIso });
     if (updated) await momentsDb.posts.put(updated);
     cleared += 1;
   }

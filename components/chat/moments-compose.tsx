@@ -14,10 +14,47 @@ type Props = {
     onPublished: () => void;
 };
 
+/** 朋友圈九宫格上限 */
+const MAX_MOMENT_PHOTOS = 9;
+
+/** 把用户选的文件压成不超过 800px 的 jpeg，失败返回 null */
+function compressImageFile(file: File, maxSize = 800, quality = 0.8): Promise<Blob | null> {
+    return new Promise(resolve => {
+        const img = new Image();
+        const objectUrl = URL.createObjectURL(file);
+        img.onload = () => {
+            const canvas = document.createElement("canvas");
+            let w = img.width, h = img.height;
+            if (w > maxSize || h > maxSize) {
+                if (w > h) { h = Math.round((h / w) * maxSize); w = maxSize; }
+                else { w = Math.round((w / h) * maxSize); h = maxSize; }
+            }
+            canvas.width = w;
+            canvas.height = h;
+            const ctx = canvas.getContext("2d");
+            if (!ctx) {
+                URL.revokeObjectURL(objectUrl);
+                resolve(null);
+                return;
+            }
+            ctx.drawImage(img, 0, 0, w, h);
+            canvas.toBlob(blob => {
+                URL.revokeObjectURL(objectUrl);
+                resolve(blob);
+            }, "image/jpeg", quality);
+        };
+        img.onerror = () => {
+            URL.revokeObjectURL(objectUrl);
+            resolve(null);
+        };
+        img.src = objectUrl;
+    });
+}
+
 export function MomentsCompose({ onClose, onPublished }: Props) {
     const [text, setText] = useState("");
-    const [photoAssetId, setPhotoAssetId] = useState<string | null>(null);
-    const [photoPreview, setPhotoPreview] = useState<string | null>(null);
+    // 最多 9 张（朋友圈九宫格）：preview 是本地 objectURL，assetId 指向 IndexedDB
+    const [photos, setPhotos] = useState<{ assetId: string; preview: string }[]>([]);
     const [photoDesc, setPhotoDesc] = useState("");
     const [location, setLocation] = useState("");
     const [locationDraft, setLocationDraft] = useState("");
@@ -88,42 +125,32 @@ export function MomentsCompose({ onClose, onPublished }: Props) {
     const handleImageSelect = () => fileRef.current?.click();
 
     const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-        const file = e.target.files?.[0];
-        if (!file) return;
-        const img = new Image();
-        const objectUrl = URL.createObjectURL(file);
-        img.onload = () => {
-            const canvas = document.createElement("canvas");
-            const maxSize = 800;
-            let w = img.width, h = img.height;
-            if (w > maxSize || h > maxSize) {
-                if (w > h) { h = Math.round((h / w) * maxSize); w = maxSize; }
-                else { w = Math.round((w / h) * maxSize); h = maxSize; }
-            }
-            canvas.width = w;
-            canvas.height = h;
-            const ctx = canvas.getContext("2d");
-            if (!ctx) return;
-            ctx.drawImage(img, 0, 0, w, h);
-            canvas.toBlob(blob => {
-                URL.revokeObjectURL(objectUrl);
-                if (!blob) return;
-                // Preview from blob URL (no localStorage cost)
-                setPhotoPreview(URL.createObjectURL(blob));
-                // Persist to IndexedDB
-                saveChatImageToIndexedDB(blob).then(assetId => {
-                    setPhotoAssetId(assetId);
-                });
-            }, "image/jpeg", 0.8);
-        };
-        img.src = objectUrl;
+        const files = Array.from(e.target.files ?? []);
+        // 清空 input，这样连续选同一张图也能触发 change
         e.target.value = "";
+        if (!files.length) return;
+
+        const room = MAX_MOMENT_PHOTOS - photos.length;
+        if (room <= 0) return;
+        const batch = files.slice(0, room);
+
+        void (async () => {
+            for (const file of batch) {
+                const blob = await compressImageFile(file);
+                if (!blob) continue;
+                const assetId = await saveChatImageToIndexedDB(blob);
+                const preview = URL.createObjectURL(blob);
+                setPhotos(prev => (prev.length >= MAX_MOMENT_PHOTOS ? prev : [...prev, { assetId, preview }]));
+            }
+        })();
     };
 
-    const handleRemovePhoto = () => {
-        if (photoPreview) URL.revokeObjectURL(photoPreview);
-        setPhotoAssetId(null);
-        setPhotoPreview(null);
+    const handleRemovePhoto = (index: number) => {
+        setPhotos(prev => {
+            const target = prev[index];
+            if (target) URL.revokeObjectURL(target.preview);
+            return prev.filter((_, i) => i !== index);
+        });
         setPhotoDesc("");
         if (fileRef.current) fileRef.current.value = "";
     };
@@ -166,11 +193,15 @@ export function MomentsCompose({ onClose, onPublished }: Props) {
             .filter(([, v]) => v)
             .map(([k]) => k);
 
+        const photoUrls = photos.map(p => `asset://${p.assetId}`);
+
         const post = addMomentPost({
             authorType: "user",
             authorId: "user",
             content,
-            photoUrl: photoAssetId ? `asset://${photoAssetId}` : undefined,
+            // photoUrl 保留第一张：AI 重生成、媒体清理、旧读取路径都还认这个字段
+            photoUrl: photoUrls[0],
+            photoUrls: photoUrls.length ? photoUrls : undefined,
             photoDescription: photoDesc.trim() || undefined,
             visibility: visibleCharIds,
             location: location || undefined,
@@ -221,23 +252,35 @@ export function MomentsCompose({ onClose, onPublished }: Props) {
                         className="compose-textarea"
                     />
 
-                    {/* Photo block */}
+                    {/* Photo block：0~9 张，多张按九宫格排 */}
                     <div className="compose-media-grid">
-                        {photoPreview ? (
-                            <div className="compose-photo-block-preview">
-                                <img src={photoPreview} alt="" />
-                                <button onClick={handleRemovePhoto} className="ui-close-sm compose-photo-remove">×</button>
+                        {photos.map((photo, index) => (
+                            <div key={photo.assetId} className="compose-photo-block-preview">
+                                <img src={photo.preview} alt="" />
+                                <button
+                                    onClick={() => handleRemovePhoto(index)}
+                                    className="ui-close-sm compose-photo-remove"
+                                    aria-label="移除这张图"
+                                >×</button>
                             </div>
-                        ) : (
-                            <button onClick={handleImageSelect} className="compose-photo-block">
+                        ))}
+                        {photos.length < MAX_MOMENT_PHOTOS && (
+                            <button
+                                onClick={handleImageSelect}
+                                className="compose-photo-block"
+                                aria-label={photos.length > 0 ? "继续添加图片" : "添加图片"}
+                            >
                                 <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
                                     <line x1="12" y1="5" x2="12" y2="19" />
                                     <line x1="5" y1="12" x2="19" y2="12" />
                                 </svg>
+                                {photos.length > 0 && (
+                                    <span className="compose-photo-counter">{photos.length}/{MAX_MOMENT_PHOTOS}</span>
+                                )}
                             </button>
                         )}
                     </div>
-                    {!photoPreview && (
+                    {photos.length === 0 && (
                         <input
                             value={photoDesc || ""}
                             onChange={e => setPhotoDesc(e.target.value)}
@@ -246,7 +289,7 @@ export function MomentsCompose({ onClose, onPublished }: Props) {
                             style={{ display: 'none' }} // Assuming mostly image flows for real, hidden to keep UI clean unless needed
                         />
                     )}
-                    <input ref={fileRef} type="file" accept="image/*" onChange={handleFileChange} className="hidden" />
+                    <input ref={fileRef} type="file" accept="image/*" multiple onChange={handleFileChange} className="hidden" />
                 </div>
 
                 {/* ── Action Rows (Location, Mention, Visibility) ── */}
