@@ -3762,10 +3762,47 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#121110;color:rgb
     };
   }, [activeApp, pageCount]);
 
+  // ── 合成预热 ──
+  // 实机现象：「刚进桌面第一下滑特别顿，多滑几下就顺了」= 首次合成/光栅化的惰性。
+  // 空闲时让翻页层先做一次 1px 的真实位移（肉眼不可见），
+  // 把每页的合成层与样式路径提前建好，第一次真手势就不会再「起手顿一下」。
+  useEffect(() => {
+    if (activeApp) return;
+    const el = swipeLayerRef.current;
+    if (!el || el.dataset.swipeWarmed === "1") return;
+    const run = () => {
+      if (!el.isConnected) return;
+      // 用户已经在滑了就别插动画
+      if (swipeRef.current.pointerId !== null) return;
+      el.dataset.swipeWarmed = "1";
+      const prevMs = el.style.getPropertyValue("--swipe-settle-ms");
+      el.style.setProperty("--swipe-settle-ms", "0ms");
+      el.style.setProperty("--swipe-drag", "1px");
+      window.requestAnimationFrame(() => {
+        el.style.setProperty("--swipe-drag", "-1px");
+        window.requestAnimationFrame(() => {
+          el.style.setProperty("--swipe-drag", "0px");
+          if (prevMs) el.style.setProperty("--swipe-settle-ms", prevMs);
+          else el.style.removeProperty("--swipe-settle-ms");
+        });
+      });
+    };
+    // 等首屏自己画完再说，别和进场动画抢
+    const timer = window.setTimeout(run, 800);
+    return () => window.clearTimeout(timer);
+  }, [activeApp]);
+
   // Live finger offset while dragging — a transient CSS var so moving doesn't
   // re-render. Releasing sets it back to 0 and the CSS transition settles the page.
   const setSwipeDrag = useCallback((px: number) => {
     swipeLayerRef.current?.style.setProperty("--swipe-drag", `${px}px`);
+  }, []);
+
+  // 落位过渡时长：按下写 0ms（跟手无延迟），松手写回 360ms（缓动落位）。
+  // 相比 classList.add/remove，改一个 inherits:false 的变量只影响本元素，
+  // 不会触发整棵子树的样式规则重匹配。
+  const setSwipeSettleMs = useCallback((ms: number) => {
+    swipeLayerRef.current?.style.setProperty("--swipe-settle-ms", `${ms}ms`);
   }, []);
 
   // ── 滑动期性能模式 ──
@@ -3901,8 +3938,10 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#121110;color:rgb
     s.pageWidth = pageWidthRef.current;
     if (NATIVE_PAGER) gestureStartIndexRef.current = currentPageIndexRef.current;
     // Suppress the settle transition for 1:1 finger tracking while dragging.
-    swipeLayerRef.current?.classList.add("phone-swipe-dragging");
-  }, [activeApp, editMode]);
+    // 只改过渡时长变量（0ms），不加 class —— 加 class 会让样式规则重匹配，
+    // 第一次手势时那几毫秒就是「起手顿一下」。
+    setSwipeSettleMs(0);
+  }, [activeApp, editMode, setSwipeSettleMs]);
 
   // ── 状态栏颜色自适应：检测当前背景亮度 ──
   useEffect(() => {
@@ -4042,7 +4081,7 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#121110;color:rgb
     // Clear long-press
     cancelLongPress();
     // Pointer is up → never keep the transition suppressed, whatever branch we take.
-    swipeLayerRef.current?.classList.remove("phone-swipe-dragging");
+    setSwipeSettleMs(360);
 
     // ── Edit mode drag end ──
     const drag = editDragRef.current;
@@ -4104,10 +4143,10 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#121110;color:rgb
 
     // Re-enable the transition, clear the finger offset, and commit the page.
     // currentPageIndex is the single source of truth → CSS settles to it, no race.
-    swipeLayerRef.current?.classList.remove("phone-swipe-dragging");
+    setSwipeSettleMs(360);
     setSwipeDrag(0);
     if (targetPageIndex !== page) setCurrentPageIndex(targetPageIndex);
-  }, [editMode, exitSwipeCostMode, getSwipePageWidth, pageCount, setSwipeDrag]);
+  }, [editMode, exitSwipeCostMode, getSwipePageWidth, pageCount, setSwipeDrag, setSwipeSettleMs]);
 
   const handleCloseXiaohongshu = useCallback((isBusy?: boolean) => {
     const shouldKeepMounted = isBusy ?? xiaohongshuBusy;

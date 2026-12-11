@@ -312,6 +312,16 @@
   inherits: false;
   initial-value: 0;
 }
+/* 落位过渡时长也走一个不继承的自定义属性：
+   手指按下时写 0ms（1:1 跟手），松手时写回 360ms（缓动落位）。
+   这样「手势开始 / 结束」只需要改一个只影响本元素的变量，
+   不必加/删 class 去重匹配整棵子树的样式规则 —— 后者在第一次手势时
+   要重建样式缓存，主线程会卡几毫秒，就是那个说不清的「起手顿一下」。 */
+@property --swipe-settle-ms {
+  syntax: "<time>";
+  inherits: false;
+  initial-value: 360ms;
+}
 
 .phone-swipe-layer {
   flex: 1 1 auto;
@@ -323,8 +333,9 @@
   /* Single source of truth: --swipe-page (React) = current page; --swipe-drag
      (set imperatively while the finger is down) = live offset. */
   transform: translate3d(calc(-100% * var(--swipe-page, 0) + var(--swipe-drag, 0px)), 0, 0);
-  /* 落位曲线：快起慢收（iOS 手感）。之前 0.3s/basic 的曲线收得太硬，像“跳”过去 */
-  transition: transform 0.36s cubic-bezier(0.22, 1, 0.36, 1);
+  /* 落位曲线：快起慢收（iOS 手感）。之前 0.3s/basic 的曲线收得太硬，像“跳”过去。
+     时长由 --swipe-settle-ms 控制：按下瞬间 = 0ms（完全跟手），松手 = 360ms。 */
+  transition: transform var(--swipe-settle-ms, 360ms) cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 /* 每一页各自一层：翻页时只是合成层移动，不重排、不重绘 */
