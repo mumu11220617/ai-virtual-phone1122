@@ -4161,11 +4161,32 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#121110;color:rgb
       dragRafRef.current = 0;
     }
 
-    // Re-enable the transition, clear the finger offset, and commit the page.
-    // currentPageIndex is the single source of truth → CSS settles to it, no race.
+    // ── 落位：一步到位，不再「先弹回旧页、下一帧再被拽到新页」──
+    // 视觉位置 = -页宽*页码 + --swipe-drag。原来的写法是先把 drag 归零
+    // （元素马上朝「旧页」开始滑），下一帧 React 才把页码改成目标页
+    // （浏览器中途改目的地，缓动曲线重新起跑）—— 中间那一帧就是
+    // 「顿一下再溜过去」。
+    // 这里把两步并成一步：换页的同一帧先把 drag 补偿成「视觉位置不动」的值
+    // （drag' = drag + 页宽*(目标页 - 当前页)），再让页码跟着变，
+    // 然后从这个位置一次性缓动到 0，全程只有一条曲线、没有回弹。
+    if (targetPageIndex !== page) {
+      const layer = swipeLayerRef.current;
+      const rawDrag = layer ? parseFloat(layer.style.getPropertyValue("--swipe-drag")) : 0;
+      const dragNow = Number.isFinite(rawDrag) ? rawDrag : 0;
+      const settleWidth = pageWidth || getSwipePageWidth();
+      setSwipeSettleMs(0);
+      setSwipeDrag(dragNow + settleWidth * (targetPageIndex - page));
+      setCurrentPageIndex(targetPageIndex);
+      window.requestAnimationFrame(() => {
+        setSwipeSettleMs(360);
+        setSwipeDrag(0);
+      });
+      return;
+    }
+
+    // 不翻页：原地弹回，时长照旧
     setSwipeSettleMs(360);
     setSwipeDrag(0);
-    if (targetPageIndex !== page) setCurrentPageIndex(targetPageIndex);
   }, [editMode, exitSwipeCostMode, getSwipePageWidth, pageCount, setSwipeDrag, setSwipeSettleMs]);
 
   const handleCloseXiaohongshu = useCallback((isBusy?: boolean) => {
