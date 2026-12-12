@@ -2,47 +2,53 @@
 
 import { Component, memo, useCallback, useEffect, useInsertionEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ErrorInfo, type ReactNode } from "react";
 
+// 应用改成按需加载：见 components/lazy-desktop-apps.tsx 顶部说明。
+// 这里沿用原来的标识符名字做别名，renderAppBody 等调用点一行都不用改。
+import {
+  LazyPhoneChatApp as PhoneChatApp,
+  LazyPhoneSettingsApp as PhoneSettingsApp,
+  LazyPhoneThemeApp as PhoneThemeApp,
+  LazyPhoneCharacterApp as PhoneCharacterApp,
+  LazyPhoneResourcesApp as PhoneResourcesApp,
+  LazyDiaryApp as DiaryApp,
+  LazyStoryApp as StoryApp,
+  LazyVnApp as VnApp,
+  LazyReadingApp as ReadingApp,
+  LazyMapApp as MapApp,
+  LazyInterviewMagazineApp as InterviewMagazineApp,
+  LazyMixologyApp as MixologyApp,
+  LazyXiaohongshuApp as XiaohongshuApp,
+  LazyShoppingApp as ShoppingApp,
+  LazyDwellingApp as DwellingApp,
+  LazyCheckPhoneApp as CheckPhoneApp,
+  LazyRealityBridgeApp as RealityBridgeApp,
+  LazyPhoneCalendarApp as PhoneCalendarApp,
+  LazyCoCreateApp as CoCreateApp,
+  LazyMusicApp as MusicApp,
+  LazyGameHubApp as GameHubApp,
+  LazyResourceHubApp as ResourceHubApp,
+  LazyPhoneQaApp as PhoneQaApp,
+  LazyAppMarketApp as AppMarketApp,
+  LazyCustomAppRunner as CustomAppRunner,
+  prefetchFrequentDesktopApps,
+} from "@/components/lazy-desktop-apps";
+import type { ResourceSubPage } from "@/components/phone-resources-app";
 import { updateStatusBarTone } from "@/lib/bg-tone";
 import { MOBILE_SHELL_MQ } from "@/lib/mobile-shell";
 import { startDiaryEntryTimerService, stopDiaryEntryTimerService } from "@/lib/diary-entry-timer-service";
 import { startFollowUpService, stopFollowUpService } from "@/lib/follow-up-service";
 import { startMomentsService, stopMomentsService } from "@/lib/moments-engine";
 import { bgTimerCleanup } from "@/lib/bg-timer";
-import { PhoneThemeApp } from "@/components/phone-theme-app";
-import { PhoneCharacterApp } from "@/components/phone-character-app";
-import { PhoneSettingsApp } from "@/components/phone-settings-app";
-import { PhoneChatApp } from "@/components/chat/phone-chat-app";
 import { PhonePlaceholderApp } from "@/components/phone-placeholder-app";
-import MusicApp from "@/components/music/music-app";
 import MusicPlayer from "@/components/music/music-player";
 import MusicFloat from "@/components/music/music-float";
 import MiniAppWindow from "@/components/music/mini-app-window";
-import { PhoneCalendarApp } from "@/components/calendar-app";
-import { PhoneQaApp } from "@/components/phone-qa-app";
 import { ChatPluginPageBoundary } from "@/components/chat/chat-plugin-page-boundary";
-import { ResourceHubApp } from "@/components/resource-hub/resource-hub-app";
 import "@/lib/qa-error-log";
-import { RealityBridgeApp } from "@/components/reality-bridge-app";
 import { REALITY_BRIDGE_APP_EVENT_NAME, REALITY_BRIDGE_DATA_EVENT } from "@/lib/reality-bridge/types";
-import { DiaryApp } from "@/components/diary/diary-app";
-import { XiaohongshuApp } from "@/components/xiaohongshu/xiaohongshu-app";
-import { StoryApp } from "@/components/story/story-app";
-import { VnApp } from "@/components/vn/vn-app";
-import ReadingApp from "@/components/reading/reading-app";
-import MapApp from "@/components/map/map-app";
-import { DwellingApp } from "@/components/dwelling/dwelling-app";
 import { MascotFloat } from "@/components/mascot/mascot-float";
 import { MascotPreviewHost } from "@/components/mascot/mascot-preview-host";
 import { useMusicControlsOptional } from "@/lib/music-context";
-import { PhoneResourcesApp, type ResourceSubPage } from "@/components/phone-resources-app";
-import { CheckPhoneApp } from "@/components/checkphone/checkphone-app";
-import { ShoppingApp } from "@/components/shopping/shopping-app";
-import { GameHubApp } from "@/components/game/game-hub-app";
-import { MixologyApp } from "@/components/mixology/mixology-app";
-import InterviewMagazineApp from "@/components/interview/interview-magazine-app";
-import { CoCreateApp } from "@/components/cocreate/cocreate-app";
-import { AppMarketApp } from "@/components/app-market/app-market-app";
-import { CustomAppRunner } from "@/components/app-market/custom-app-runner";
 import { CustomAppForegroundBoundary } from "@/components/app-market/custom-app-failure";
 import { hydrateKvDb, kvGet, kvSet, kvRemove, kvKeysWithPrefix } from "@/lib/kv-db";
 import { deleteDatabase } from "@/lib/data-management/idb";
@@ -1150,6 +1156,11 @@ export function DesktopShell({ initialThemeProfile, initialThemeAssets }: Deskto
   useEffect(() => {
     activeAppRef.current = activeApp;
   }, [activeApp]);
+
+  // 首帧空闲期把「聊天」那一包悄悄预取下来。
+  // 她最常点的是聊天，但聊天也是最大的一个；完全不预取的话第一次点会等一下，
+  // 放进 requestIdleCallback 就既不占首屏解析预算，点开又还是秒进。
+  useEffect(() => prefetchFrequentDesktopApps(), []);
   // Listen for theme CSS updates from 小卷
   useEffect(() => {
     const onThemeUpdate = () => {
@@ -2461,6 +2472,15 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#121110;color:rgb
 
   // Mini chat window state
   const [showMiniChat, setShowMiniChat] = useState(false);
+  // 迷你聊天窗口里的 PhoneChatApp 现在也是按需加载的，而 MiniAppWindow 是
+  // 常驻挂载（只是 display:none），孩子一直渲染的话聊天那一包会在进桌面时
+  // 就被拉起来、白白干活。这里记一笔「开过一次」，之后就照旧保活不卸载。
+  const [miniChatMounted, setMiniChatMounted] = useState(false);
+  useEffect(() => {
+    if (showMiniChat && !miniChatMounted) {
+      setMiniChatMounted(true);
+    }
+  }, [showMiniChat, miniChatMounted]);
   const [miniSharePayload, setMiniSharePayload] = useState<ChatSharePayload | null>(null);
   const miniSessionRef = useRef<ChatSession | null>(null);
   const handleMiniChatClose = useCallback(() => setShowMiniChat(false), []);
@@ -4740,12 +4760,14 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#121110;color:rgb
                 onClose={handleMiniChatClose}
                 onExpand={handleMiniChatExpand}
               >
-                <PhoneChatApp
-                  onClose={handleMiniChatClose}
-                  onSessionChange={handleMiniChatSessionChange}
-                  sharePayload={miniSharePayload}
-                  onShareDone={handleMiniShareDone}
-                />
+                {miniChatMounted && (
+                  <PhoneChatApp
+                    onClose={handleMiniChatClose}
+                    onSessionChange={handleMiniChatSessionChange}
+                    sharePayload={miniSharePayload}
+                    onShareDone={handleMiniShareDone}
+                  />
+                )}
               </MiniAppWindow>
 
               <div
