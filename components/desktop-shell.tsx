@@ -4161,31 +4161,34 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#121110;color:rgb
       dragRafRef.current = 0;
     }
 
-    // ── 落位：一步到位，不再「先弹回旧页、下一帧再被拽到新页」──
-    // 视觉位置 = -页宽*页码 + --swipe-drag。原来的写法是先把 drag 归零
-    // （元素马上朝「旧页」开始滑），下一帧 React 才把页码改成目标页
-    // （浏览器中途改目的地，缓动曲线重新起跑）—— 中间那一帧就是
-    // 「顿一下再溜过去」。
-    // 这里把两步并成一步：换页的同一帧先把 drag 补偿成「视觉位置不动」的值
-    // （drag' = drag + 页宽*(目标页 - 当前页)），再让页码跟着变，
-    // 然后从这个位置一次性缓动到 0，全程只有一条曲线、没有回弹。
+    // ── 落位：一帧内同时改「页码 + 位移 + 时长」，让浏览器只跑一条曲线 ──
+    // 旧写法是两步：先 drag 归零（朝旧页开始滑），下一帧 React 才改页码
+    // （目的地中途被改 → 缓动曲线重新起跑）= 视觉上的「先顿再溜」。
+    // 现在把三个值写在同一帧里：元素从「手指现在的位置」直接一条曲线滑到
+    // 目标页，没有回弹、没有多出来的一帧。
+    // 注意 --swipe-page 也顺手同步写一次（React 紧接着会写同一个值，不产生变化），
+    // 这样就不会出现「drag 已经归零、页码还没跟上」的中间态。
     if (targetPageIndex !== page) {
       const layer = swipeLayerRef.current;
-      const rawDrag = layer ? parseFloat(layer.style.getPropertyValue("--swipe-drag")) : 0;
-      const dragNow = Number.isFinite(rawDrag) ? rawDrag : 0;
       const settleWidth = pageWidth || getSwipePageWidth();
-      setSwipeSettleMs(0);
-      setSwipeDrag(dragNow + settleWidth * (targetPageIndex - page));
+      // 落位时长按「还要走多远 ÷ 松手速度」估，别一律 360ms：
+      // 快速一甩 170~240ms 到位，慢慢拖过去则给足 360ms，手感才对得上。
+      const travel = Math.max(0, settleWidth - Math.min(settleWidth, Math.abs(dx)));
+      const speed = Math.abs(velocity) || 0.4;
+      const settleMs = Math.round(Math.min(360, Math.max(170, travel / speed)));
+
+      setSwipeSettleMs(settleMs);
+      if (layer) {
+        layer.style.setProperty("--swipe-page", String(targetPageIndex));
+      }
       setCurrentPageIndex(targetPageIndex);
-      window.requestAnimationFrame(() => {
-        setSwipeSettleMs(360);
-        setSwipeDrag(0);
-      });
+      setSwipeDrag(0);
       return;
     }
 
-    // 不翻页：原地弹回，时长照旧
-    setSwipeSettleMs(360);
+    // 不翻页：原地弹回。距离越短收得越快，不要一律 360ms 拖泥带水。
+    const snapBackMs = Math.round(Math.min(300, Math.max(140, Math.abs(dx) / Math.max(0.4, Math.abs(velocity)))));
+    setSwipeSettleMs(snapBackMs);
     setSwipeDrag(0);
   }, [editMode, exitSwipeCostMode, getSwipePageWidth, pageCount, setSwipeDrag, setSwipeSettleMs]);
 

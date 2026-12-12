@@ -333,9 +333,10 @@
   /* Single source of truth: --swipe-page (React) = current page; --swipe-drag
      (set imperatively while the finger is down) = live offset. */
   transform: translate3d(calc(-100% * var(--swipe-page, 0) + var(--swipe-drag, 0px)), 0, 0);
-  /* 落位曲线：快起慢收（iOS 手感）。之前 0.3s/basic 的曲线收得太硬，像“跳”过去。
-     时长由 --swipe-settle-ms 控制：按下瞬间 = 0ms（完全跟手），松手 = 360ms。 */
-  transition: transform var(--swipe-settle-ms, 360ms) cubic-bezier(0.22, 1, 0.36, 1);
+  /* 落位曲线：快起、匀减速、不硬收（iOS 那种「滑到位」而不是「啪一下停住」）。
+     时长由 --swipe-settle-ms 控制：按下瞬间 = 0ms（完全跟手），
+     松手时由 JS 按「还要走多远 ÷ 松手速度」算出 170~360ms 写回去。 */
+  transition: transform var(--swipe-settle-ms, 360ms) cubic-bezier(0.32, 0.72, 0, 1);
 }
 
 /* 每一页各自一层：翻页时只是合成层移动，不重排、不重绘 */
