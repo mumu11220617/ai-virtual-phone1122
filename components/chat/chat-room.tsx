@@ -662,6 +662,9 @@ const ChatTextInputBar = memo(forwardRef<ChatTextInputHandle, {
 }, ref) {
     const [inputText, setInputText] = useState("");
     const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+    // 刚从面板里发过东西的时间戳：这类聚焦是「点面板顺带飘过去」的，
+    // 不能当成「用户想打字」，否则面板被连坐关掉、键盘还弹出来把面板顶飞。
+    const panelSendAtRef = useRef(0);
     // 表情包搜索联想：ESC/失焦置 true 隐藏，输入变化重新开启
     const [suggestClosed, setSuggestClosed] = useState(false);
     // 围观群/被禁言：输入与富媒体入口全部锁定，只留线下切换和生成按钮
@@ -791,6 +794,8 @@ const ChatTextInputBar = memo(forwardRef<ChatTextInputHandle, {
                 onFocus={(e) => {
                     if (panelOpen) {
                         e.target.blur();
+                        // 800ms 内刚在面板里点过东西 → 保持面板开着，让用户连着发
+                        if (Date.now() - panelSendAtRef.current < 800) return;
                         onClosePanels();
                         const target = e.target as HTMLTextAreaElement;
                         requestAnimationFrame(() => requestAnimationFrame(() => target.focus()));
@@ -909,7 +914,12 @@ const ChatTextInputBar = memo(forwardRef<ChatTextInputHandle, {
 
             {showStickerPanel && (
                 <StickerPanel
-                    onSend={onSendSticker}
+                    onSend={(name, url) => {
+                        // 打时间戳：紧接着的那次 textarea 聚焦是面板点击带出来的，
+                        // onFocus 里看到这个时间戳就保持面板、不弹键盘。
+                        panelSendAtRef.current = Date.now();
+                        onSendSticker(name, url);
+                    }}
                     characterId={characterId}
                     characterIds={stickerCharacterIds}
                 />
