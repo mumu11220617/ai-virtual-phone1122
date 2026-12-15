@@ -1,0 +1,49 @@
+name: Build Float APK
+
+# 把整个站点静态导出 → 塞进安卓壳的 assets/www → 出一个能直接装的 APK。
+# 产物在 Actions 这次运行的 Artifacts 里（名字 float-apk）。
+on:
+  workflow_dispatch:
+  push:
+    branches: [test]
+    paths:
+      - "android-apk/**"
+      - "scripts/build-apk-web.mjs"
+      - ".github/workflows/android-apk.yml"
+      - "app/**"
+      - "components/**"
+      - "lib/**"
+      - "styles/**"
+      - "public/**"
+      - "next.config.mjs"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install deps
+        run: npm ci --no-audit --no-fund
+
+      - name: Static export → android-apk/app/src/main/assets/www
+        run: node scripts/build-apk-web.mjs
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Build APK
+        run: bash android-apk/build.sh
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: float-apk
+          path: android-apk/out/float.apk
+          if-no-files-found: error

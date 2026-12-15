@@ -1,0 +1,326 @@
+package app.floatphone.apk;
+
+import android.annotation.SuppressLint;
+import android.app.Activity;
+import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.Color;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
+import android.view.WindowManager;
+import android.webkit.PermissionRequest;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
+
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.HashMap;
+import java.util.Locale;
+import java.util.Map;
+
+/**
+ * float 的内嵌壳：页面全部来自 APK 里的 assets/www（不是远程网址）。
+ *
+ * 做法：WebView 一律去请求 https://appassets.androidplatform.net/...，
+ * 由 shouldInterceptRequest 把请求映射回 assets/www 里的文件。
+ * 用 https 假域名是为了拿一个「安全来源」——IndexedDB、crypto.subtle、
+ * 剪贴板 API 这些在 file:// 下不全好用，在 https 来源下就正常。
+ *
+ * User-Agent 里会带 FloatAPK/1.0，页面里的 shim 靠它来判断「我在 APK 里」，
+ * 从而把相对的 /api/xxx 改写到线上站点。
+ */
+public class MainActivity extends Activity {
+
+    private static final String HOST = "appassets.androidplatform.net";
+    private static final String START_URL = "https://" + HOST + "/index.html";
+    private static final String ASSET_ROOT = "www";
+    private static final int REQ_FILE = 7001;
+
+    private WebView web;
+    private ValueCallback<Uri[]> fileCb;
+
+    @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+
+        FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(Color.BLACK);
+        root.setLayoutParams(new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        web = new WebView(this);
+        web.setBackgroundColor(Color.BLACK);
+        root.addView(web, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        setContentView(root);
+
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setDatabaseEnabled(true);
+        s.setAllowFileAccess(false);
+        s.setAllowContentAccess(true);
+        s.setMediaPlaybackRequiresUserGesture(false);
+        s.setJavaScriptCanOpenWindowsAutomatically(true);
+        s.setSupportMultipleWindows(false);
+        s.setLoadWithOverviewMode(true);
+        s.setUseWideViewPort(true);
+        s.setSupportZoom(false);
+        s.setTextZoom(100);
+        s.setCacheMode(WebSettings.LOAD_DEFAULT);
+        // 页面里的 shim 靠这个标记识别「我在 APK 里」
+        s.setUserAgentString(s.getUserAgentString() + " FloatAPK/1.0");
+
+        web.setWebViewClient(new WebViewClient() {
+            @Override
+            public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                try {
+                    Uri uri = request.getUrl();
+                    if (uri != null && HOST.equals(uri.getHost())) {
+                        return serveAsset(uri, request);
+                    }
+                } catch (Throwable t) {
+                    t.printStackTrace();
+                }
+                return null;
+            }
+
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                Uri uri = request.getUrl();
+                if (uri == null) return false;
+                if (HOST.equals(uri.getHost())) return false; // 应用内，照常加载
+                // 外链交给系统浏览器
+                try {
+                    view.getContext().startActivity(new Intent(Intent.ACTION_VIEW, uri));
+                } catch (Throwable ignored) { }
+                return true;
+            }
+
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                // 只做一件事：留个钩子，将来排查用
+                view.evaluateJavascript("window.__floatapk = true;", null);
+            }
+        });
+
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public void onPermissionRequest(final PermissionRequest request) {
+                // 语音/录音类功能需要在 WebView 层放行
+                request.grant(request.getResources());
+            }
+
+            @Override
+            public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback,
+                                             FileChooserParams params) {
+                fileCb = callback;
+                Intent i = new Intent(Intent.ACTION_GET_CONTENT);
+                i.addCategory(Intent.CATEGORY_OPENABLE);
+                i.setType("*/*");
+                if (params != null && params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE) {
+                    i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                }
+                try {
+                    startActivityForResult(Intent.createChooser(i, "选择文件"), REQ_FILE);
+                    return true;
+                } catch (Throwable t) {
+                    fileCb = null;
+                    return false;
+                }
+            }
+        });
+
+        goFullscreen();
+        getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        web.loadUrl(START_URL);
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (requestCode == REQ_FILE) {
+            if (fileCb != null) {
+                Uri[] results = null;
+                if (resultCode == RESULT_OK && data != null) {
+                    if (data.getClipData() != null) {
+                        int n = data.getClipData().getItemCount();
+                        results = new Uri[n];
+                        for (int i = 0; i < n; i++) {
+                            results[i] = data.getClipData().getItemAt(i).getUri();
+                        }
+                    } else if (data.getData() != null) {
+                        results = new Uri[]{data.getData()};
+                    }
+                }
+                fileCb.onReceiveValue(results);
+                fileCb = null;
+            }
+            return;
+        }
+        super.onActivityResult(requestCode, resultCode, data);
+    }
+
+    private void goFullscreen() {
+        Window w = getWindow();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            w.setDecorFitsSystemWindows(false);
+            WindowInsetsController c = w.getInsetsController();
+            if (c != null) {
+                c.hide(WindowInsets.Type.systemBars());
+                c.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            }
+        } else {
+            w.getDecorView().setSystemUiVisibility(
+                    View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                            | View.SYSTEM_UI_FLAG_FULLSCREEN
+                            | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                            | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                            | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                            | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+        }
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) goFullscreen();
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (web != null && web.canGoBack()) {
+            web.goBack();
+        } else {
+            super.onBackPressed();
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (web != null) {
+            web.destroy();
+            web = null;
+        }
+        super.onDestroy();
+    }
+
+    // ── assets/www 的服务逻辑 ──────────────────────────────────────
+
+    private static final Map<String, String> MIME = new HashMap<>();
+    static {
+        MIME.put("html", "text/html");
+        MIME.put("htm", "text/html");
+        MIME.put("js", "application/javascript");
+        MIME.put("mjs", "application/javascript");
+        MIME.put("css", "text/css");
+        MIME.put("json", "application/json");
+        MIME.put("txt", "text/plain");
+        MIME.put("svg", "image/svg+xml");
+        MIME.put("png", "image/png");
+        MIME.put("jpg", "image/jpeg");
+        MIME.put("jpeg", "image/jpeg");
+        MIME.put("webp", "image/webp");
+        MIME.put("gif", "image/gif");
+        MIME.put("ico", "image/x-icon");
+        MIME.put("woff", "font/woff");
+        MIME.put("woff2", "font/woff2");
+        MIME.put("ttf", "font/ttf");
+        MIME.put("otf", "font/otf");
+        MIME.put("mp3", "audio/mpeg");
+        MIME.put("wav", "audio/wav");
+        MIME.put("ogg", "audio/ogg");
+        MIME.put("m4a", "audio/mp4");
+        MIME.put("mp4", "video/mp4");
+        MIME.put("webm", "video/webm");
+        MIME.put("glb", "model/gltf-binary");
+        MIME.put("gltf", "model/gltf+json");
+        MIME.put("wasm", "application/wasm");
+        MIME.put("webmanifest", "application/manifest+json");
+        MIME.put("xml", "application/xml");
+        MIME.put("csv", "text/csv");
+    }
+
+    private static String mimeOf(String path) {
+        int dot = path.lastIndexOf('.');
+        if (dot < 0) return "application/octet-stream";
+        String ext = path.substring(dot + 1).toLowerCase(Locale.US);
+        String m = MIME.get(ext);
+        return m != null ? m : "application/octet-stream";
+    }
+
+    private WebResourceResponse serveAsset(Uri uri, WebResourceRequest request) {
+        String p = uri.getPath();
+        if (p == null) p = "/";
+        if (p.startsWith("/")) p = p.substring(1);
+        try {
+            p = java.net.URLDecoder.decode(p, "UTF-8");
+        } catch (Throwable ignored) { }
+        if (p.contains("..")) return notFound();
+
+        InputStream in = openAsset(p);
+        if (in == null) {
+            // 没有后缀的路径，试试加 .html / /index.html（Next 静态导出的产物是 xxx.html）
+            if (!p.contains(".")) {
+                in = openAsset(p + ".html");
+                if (in == null) in = openAsset(p + "/index.html");
+            } else if (!p.endsWith("/")) {
+                in = openAsset(p + "/index.html");
+            }
+        }
+        if (in == null) {
+            // 只有「页面跳转」才兜底回首页（保持 SPA 行为）；
+            // 缺的 js/css/图片必须真的 404，不能拿 index.html 冒充。
+            String accept = "";
+            try {
+                Map<String, String> h = request.getRequestHeaders();
+                if (h != null) {
+                    String v = h.get("Accept");
+                    if (v == null) v = h.get("accept");
+                    if (v != null) accept = v;
+                }
+            } catch (Throwable ignored) { }
+            if (accept.contains("text/html")) {
+                InputStream fallback = openAsset("index.html");
+                if (fallback != null) {
+                    return new WebResourceResponse("text/html", "utf-8", 200, "OK", null, fallback);
+                }
+            }
+            return notFound();
+        }
+
+        WebResourceResponse r = new WebResourceResponse(mimeOf(p), "utf-8", 200, "OK", null, in);
+        // 字体/资源允许缓存，减少重复读包
+        Map<String, String> headers = new HashMap<>();
+        headers.put("Access-Control-Allow-Origin", "*");
+        r.setResponseHeaders(headers);
+        return r;
+    }
+
+    private InputStream openAsset(String rel) {
+        if (rel == null || rel.isEmpty()) rel = "index.html";
+        try {
+            return getAssets().open(ASSET_ROOT + "/" + rel);
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
+    private WebResourceResponse notFound() {
+        return new WebResourceResponse("text/plain", "utf-8", 404, "Not Found", null,
+                new ByteArrayInputStream("404".getBytes()));
+    }
+}

@@ -21,6 +21,11 @@ function resolveDistDir() {
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  // APK 打包含义：把整个站点静态导出（`NEXT_STATIC_APK=1`），产物放进
+  // android-apk/app/src/main/assets/www，由壳内 WebView 拦截请求提供。
+  ...(process.env.NEXT_STATIC_APK === "1"
+    ? { output: "export", images: { unoptimized: true } }
+    : {}),
   typedRoutes: true,
   outputFileTracingRoot: projectRoot,
   distDir: resolveDistDir(),

@@ -28,3 +28,8 @@ tools/weixin-local-assistant/config.txt
 *.ts.net.crt
 *.ts.net.key
 /public/models/world-builder/
+
+# APK 构建产物（www 由 scripts/build-apk-web.mjs 现生成，不进 git）
+android-apk/app/src/main/assets/www
+android-apk/out
+.apk-stash
