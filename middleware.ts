@@ -48,6 +48,28 @@ function isApiRoute(pathname: string): boolean {
   return pathname.startsWith("/api/");
 }
 
+
+// ── 离线 APK 的跨域 ──
+// 离线包里的页面挂在 https://appassets.androidplatform.net（安全来源），
+// 里面的 shim 把相对的 /api/xxx 改写到线上站点 —— 这就成了跨域请求，
+// 浏览器/WebView 必须看到 Access-Control-Allow-Origin 才放行。
+const APK_ORIGIN = "https://appassets.androidplatform.net";
+
+function withApkCors(request: NextRequest, response: NextResponse): NextResponse {
+  const origin = request.headers.get("origin");
+  if (origin !== APK_ORIGIN) return response;
+  response.headers.set("Access-Control-Allow-Origin", APK_ORIGIN);
+  response.headers.set("Access-Control-Allow-Credentials", "true");
+  response.headers.set("Access-Control-Allow-Methods", "GET,POST,PUT,PATCH,DELETE,OPTIONS");
+  response.headers.set(
+    "Access-Control-Allow-Headers",
+    request.headers.get("access-control-request-headers") || "content-type, authorization",
+  );
+  response.headers.set("Access-Control-Max-Age", "600");
+  response.headers.append("Vary", "Origin");
+  return response;
+}
+
 function rewriteToHome(request: NextRequest): NextResponse {
   const url = request.nextUrl.clone();
   url.pathname = "/";
@@ -58,19 +80,24 @@ function rewriteToHome(request: NextRequest): NextResponse {
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
+  // 离线 APK 的 CORS 预检：直接 204 放行，别让它掉进登录门禁
+  if (request.method === "OPTIONS" && isApiRoute(pathname) && request.headers.get("origin") === APK_ORIGIN) {
+    return withApkCors(request, new NextResponse(null, { status: 204 }));
+  }
+
   if (isSelfHostedModeEnabled()) {
-    return NextResponse.next();
+    return withApkCors(request, NextResponse.next());
   }
 
   if (isStaticRoute(pathname) || isPublicRoute(pathname)) {
-    return NextResponse.next();
+    return withApkCors(request, NextResponse.next());
   }
 
   const sessionToken = request.cookies.get(ACCOUNT_SESSION_COOKIE)?.value ?? "";
   const gateCookie = request.cookies.get(ACCOUNT_GATE_COOKIE)?.value ?? "";
   const hasValidGate = await verifyAccountGateCookieValue(gateCookie, sessionToken);
 
-  if (hasValidGate) return NextResponse.next();
+  if (hasValidGate) return withApkCors(request, NextResponse.next());
 
   if (isApiRoute(pathname)) {
     return NextResponse.json(
@@ -81,7 +108,7 @@ export async function middleware(request: NextRequest) {
 
   // Existing logged-in browsers may only have the original account session
   // cookie until /api/auth/me refreshes the signed gate cookie.
-  if (sessionToken || pathname === "/") return NextResponse.next();
+  if (sessionToken || pathname === "/") return withApkCors(request, NextResponse.next());
 
   return rewriteToHome(request);
 }
