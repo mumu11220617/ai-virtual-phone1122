@@ -51,11 +51,17 @@ public class MainActivity extends Activity {
 
     private WebView web;
     private ValueCallback<Uri[]> fileCb;
+    private int lastIme = -1;
 
     @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            getWindow().getAttributes().layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+        }
 
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Color.BLACK);
@@ -66,6 +72,41 @@ public class MainActivity extends Activity {
         web.setBackgroundColor(Color.BLACK);
         root.addView(web, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        // 沉浸模式下系统的 adjustResize 不生效：键盘高度得自己让出来。
+        // 用 bottomMargin 让 WebView 真的变矮（不能用 padding）——
+        // 页面里 position:fixed;bottom:0 的东西是按视口算的，
+        // WebView 变矮视口才会跟着缩，输入框才会跳到键盘上面。
+        root.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+            @Override
+            public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
+                int ime;
+                if (Build.VERSION.SDK_INT >= 30) {
+                    ime = insets.getInsets(WindowInsets.Type.ime()).bottom;
+                } else {
+                    ime = insets.getSystemWindowInsetBottom();
+                }
+                if (ime != lastIme) {
+                    lastIme = ime;
+                    ViewGroup.LayoutParams lp = web.getLayoutParams();
+                    if (lp instanceof FrameLayout.LayoutParams) {
+                        ((FrameLayout.LayoutParams) lp).bottomMargin = ime;
+                        web.setLayoutParams(lp);
+                    }
+                    if (ime == 0) {
+                        // 键盘收起后系统栏可能又冒回来，重新沉浸一次
+                        root.post(new Runnable() {
+                            @Override
+                            public void run() {
+                                goFullscreen();
+                            }
+                        });
+                    }
+                }
+                return insets;
+            }
+        });
+
         setContentView(root);
 
         WebSettings s = web.getSettings();
