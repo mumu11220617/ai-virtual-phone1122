@@ -61,7 +61,7 @@ import { findPlayableMatch, getNeteaseLyrics, getNeteaseSongDetail } from "@/lib
 import { approveMemoryWriteRequest } from "@/lib/tool-executor";
 import type { MemoryWriteRequest, ToolResult } from "@/lib/tool-executor";
 import { formatChatUiTime } from "@/lib/chat-time";
-import { parseActionTags } from "@/lib/action-parser";
+import { parseActionTags, dispatchActions } from "@/lib/action-parser";
 import { kvGet, kvSet, kvRemove } from "@/lib/kv-db";
 import { creditWalletBalance, payWithWalletBalance } from "@/lib/wallet-storage";
 import { loadDeliveredShoppingGifts, type ShoppingGiftCandidate } from "@/lib/shopping-gift-utils";
@@ -285,6 +285,13 @@ function isHiddenChatFlowMessage(msg: ChatMessage, displayContent?: string): boo
 // ── Background generation tracking ──────────────────────────
 const GENERATING_PREFIX = "chat-generating:";
 const CHAT_BG_COMPLETE = "chat-bg-complete";
+function stripWeddingActionTagText(text: string): string {
+    return text
+        .replace(/\[\[\s*ACTION\s*[:：]\s*WEDDING\s*\|[\s\S]*?\]\]/gi, "")
+        .replace(/\[\[\s*ACTION\s*[:：]\s*WEDDING\b[\s\S]*$/i, "")
+        .trim();
+}
+
 const CHAT_OFFLINE_MODE_PREFIX = "chat-offline-mode:";
 const CHAT_THEATER_MODE_PREFIX = "chat-theater-mode:";
 const GENERATING_LOCK_TTL_MS = 5 * 60 * 1000;
@@ -2737,6 +2744,19 @@ export function ChatRoom({ session, onBack, onDeleted }: ChatRoomProps) {
         return stripEditableToolTags(cleanText);
     };
 
+    // 线下模式同样支持 [[ACTION:WEDDING | ...]]：派发后把标签从正文剥掉
+    const handleOfflineWeddingActions = (rawText: string): string => {
+        const { cleanText, actions } = parseActionTags(rawText);
+        if (actions.length > 0) {
+            dispatchActions(actions, {
+                characterId: session.contactId,
+                sessionId: session.id,
+                sourceEngine: "chat",
+            }).catch(err => console.warn("[ChatRoom] 线下婚嫁指令派发失败:", err));
+        }
+        return cleanText.trim() || "（已更新婚姻档案）";
+    };
+
     const hasKnownGroupSenderPrefix = (text: string) => {
         return groupCharacters.some((groupCharacter) => {
             const escapedName = groupCharacter.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -4048,9 +4068,9 @@ export function ChatRoom({ session, onBack, onDeleted }: ChatRoomProps) {
         const hasParsedDisplay = Boolean(parsed?.content.trim() || parsed?.summary.trim());
         return {
             userContent: renderDisplayText(turn.userContent, 1, true),
-            assistantContent: hasParsedDisplay
+            assistantContent: stripWeddingActionTagText(hasParsedDisplay
                 ? (parsed!.content.trim() || renderDisplayText(turn.assistantContent, 2, true))
-                : renderDisplayText(turn.assistantContent, 2, true),
+                : renderDisplayText(turn.assistantContent, 2, true)),
             summary: hasParsedDisplay
                 ? (parsed!.summary.trim() || renderDisplayText(turn.summary, 2, true))
                 : renderDisplayText(turn.summary, 2, true),
@@ -4191,12 +4211,12 @@ export function ChatRoom({ session, onBack, onDeleted }: ChatRoomProps) {
                         const parsed = parseOfflineResponse(previewRaw, streamPreviewTagConfig.summaryTag);
                         // 流式碎片阶段 XML 标签可能未闭合：content 提取不到时，剥掉开标签残片直接显示原文；
                         // 思维链/自定义摘要标签按当前预设整块隐藏，避免生成过程中闪现（与引擎最终清洗同源）
-                        const previewContent = (parsed.content
+                        const previewContent = stripWeddingActionTagText((parsed.content
                             ? stripXmlTagBlocks(parsed.content, [streamPreviewTagConfig.summaryTag, ...streamPreviewTagConfig.offlineThinking])
                             : stripXmlTagBlocks(previewRaw, [streamPreviewTagConfig.summaryTag, ...streamPreviewTagConfig.offlineThinking])
                                 .replace(/<\/?(?:content|summary|thinking|thought|think)>/gi, "")
                                 .replace(/<[^>]+>/g, "")
-                        ).trim();
+                        ).trim());
                         setOfflineStreamPreview({ content: previewContent, summary: parsed.summary });
                     });
                 };
@@ -4204,8 +4224,9 @@ export function ChatRoom({ session, onBack, onDeleted }: ChatRoomProps) {
                     ? await generateGroupOfflineChatCompletion(session, history, { signal: offlineRun.controller.signal, onStreamDelta: onOfflineDelta })
                     : await generateOfflineChatCompletion(session, history, { signal: offlineRun.controller.signal, onStreamDelta: onOfflineDelta });
                 if (!isCurrentOfflineRun()) return;
-                const assistantContent = result.content.trim() || result.rawText.trim();
-                if (!assistantContent) throw new Error("AI 没有返回线下正文");
+                const rawAssistant = result.content.trim() || result.rawText.trim();
+                if (!rawAssistant) throw new Error("AI 没有返回线下正文");
+                const assistantContent = session.isGroup ? rawAssistant : handleOfflineWeddingActions(rawAssistant);
                 if (!result.summary.trim()) showChatToast(`未提取到 <${result.summaryTag}> 摘要`);
                 const saved = appendChatOfflineTurn({
                     sessionId: session.id,
@@ -4260,7 +4281,7 @@ export function ChatRoom({ session, onBack, onDeleted }: ChatRoomProps) {
 
         const nextContent = applyEditTextRegex(content, 2, true);
         const parsed = parseOfflineResponse(nextContent, turn.summaryTag || "summary");
-        const assistantContent = parsed.content.trim() || parsed.rawText.trim();
+        const assistantContent = stripWeddingActionTagText(parsed.content.trim() || parsed.rawText.trim());
         if (!assistantContent) {
             showChatToast("没有解析到线下正文");
             return;
@@ -4341,12 +4362,12 @@ export function ChatRoom({ session, onBack, onDeleted }: ChatRoomProps) {
                     const parsed = parseOfflineResponse(previewRaw, streamPreviewTagConfig.summaryTag);
                     // 流式碎片阶段 XML 标签可能未闭合：content 提取不到时，剥掉开标签残片直接显示原文；
                     // 思维链/自定义摘要标签按当前预设整块隐藏，避免生成过程中闪现（与引擎最终清洗同源）
-                    const previewContent = (parsed.content
+                    const previewContent = stripWeddingActionTagText((parsed.content
                         ? stripXmlTagBlocks(parsed.content, [streamPreviewTagConfig.summaryTag, ...streamPreviewTagConfig.offlineThinking])
                         : stripXmlTagBlocks(previewRaw, [streamPreviewTagConfig.summaryTag, ...streamPreviewTagConfig.offlineThinking])
                             .replace(/<\/?(?:content|summary|thinking|thought|think)>/gi, "")
                             .replace(/<[^>]+>/g, "")
-                    ).trim();
+                    ).trim());
                     setOfflineStreamPreview({ content: previewContent, summary: parsed.summary });
                 });
             };
@@ -4354,8 +4375,9 @@ export function ChatRoom({ session, onBack, onDeleted }: ChatRoomProps) {
                 ? await generateGroupOfflineChatCompletion(session, history, { signal: offlineRun.controller.signal, onStreamDelta: onOfflineDelta })
                 : await generateOfflineChatCompletion(session, history, { signal: offlineRun.controller.signal, onStreamDelta: onOfflineDelta });
             if (!isCurrentOfflineRun()) return;
-            const assistantContent = result.content.trim() || result.rawText.trim();
-            if (!assistantContent) throw new Error("AI 没有返回线下正文");
+            const rawAssistant = result.content.trim() || result.rawText.trim();
+            if (!rawAssistant) throw new Error("AI 没有返回线下正文");
+            const assistantContent = session.isGroup ? rawAssistant : handleOfflineWeddingActions(rawAssistant);
             if (!result.summary.trim()) showChatToast(`未提取到 <${result.summaryTag}> 摘要`);
             const saved = appendChatOfflineTurn({
                 sessionId: session.id,

@@ -20,8 +20,8 @@ import {
     WEDDING_UPDATED_EVENT,
     loadWeddingPrefs,
     loadWeddingRecords,
-    saveWeddingPrefs,
     saveWeddingRecord,
+    updateWeddingPrefs,
 } from "@/lib/wedding-storage";
 import type { WeddingRecord } from "@/lib/wedding-types";
 
@@ -50,8 +50,11 @@ export function WeddingApp({ onClose, initialCharacterId }: Props) {
     const [records, setRecords] = useState<WeddingRecord[]>(() => loadWeddingRecords());
     const [selectedCharId, setSelectedCharId] = useState<string>(() => {
         if (initialCharacterId) return initialCharacterId;
+        const saved = loadWeddingPrefs().lastCharacterId;
+        const chars = loadCharacters();
+        if (saved && chars.some(char => char.id === saved)) return saved;
         const firstWithRecord = loadWeddingRecords()[0]?.charId;
-        return firstWithRecord || loadCharacters()[0]?.id || "";
+        return firstWithRecord || chars[0]?.id || "";
     });
     const [fastMode, setFastMode] = useState(() => loadWeddingPrefs().fastMode);
     const [copied, setCopied] = useState(false);
@@ -140,6 +143,7 @@ export function WeddingApp({ onClose, initialCharacterId }: Props) {
     return (
         <PageShell title="囍临门婚庆公司" onBack={onClose} className="wd-page">
             <div className="wd-body">
+                <div className="wd-watermark" aria-hidden="true">囍</div>
                 <div className="wd-head">
                     <div>
                         <div className="wd-title">囍临门婚庆公司</div>
@@ -152,7 +156,7 @@ export function WeddingApp({ onClose, initialCharacterId }: Props) {
                             onChange={event => {
                                 const next = event.target.checked;
                                 setFastMode(next);
-                                saveWeddingPrefs({ fastMode: next });
+                                updateWeddingPrefs({ fastMode: next });
                             }}
                         />
                         <span>{fastMode ? "测试快进" : "正式模式"}</span>
@@ -167,7 +171,11 @@ export function WeddingApp({ onClose, initialCharacterId }: Props) {
                                 key={char.id}
                                 type="button"
                                 className={`wd-chip${char.id === selectedCharId ? " is-active" : ""}`}
-                                onClick={() => { setSelectedCharId(char.id); setConfirmVoid(false); }}
+                                onClick={() => {
+                                    setSelectedCharId(char.id);
+                                    setConfirmVoid(false);
+                                    updateWeddingPrefs({ lastCharacterId: char.id });
+                                }}
                             >
                                 {hasRecord && <span className="wd-chip-dot" aria-hidden="true" />}
                                 {char.name}

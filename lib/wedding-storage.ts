@@ -84,6 +84,7 @@ export function loadAllWeddingRecordsSnapshot(): WeddingRecord[] {
 
 export type WeddingPrefs = {
     fastMode: boolean;
+    lastCharacterId?: string;
 };
 
 export function loadWeddingPrefs(): WeddingPrefs {
@@ -92,7 +93,12 @@ export function loadWeddingPrefs(): WeddingPrefs {
         const raw = kvGet(WEDDING_PREFS_KEY);
         if (!raw) return { fastMode: false };
         const parsed = JSON.parse(raw) as Partial<WeddingPrefs>;
-        return { fastMode: parsed.fastMode === true };
+        return {
+            fastMode: parsed.fastMode === true,
+            lastCharacterId: typeof parsed.lastCharacterId === "string" && parsed.lastCharacterId
+                ? parsed.lastCharacterId
+                : undefined,
+        };
     } catch {
         return { fastMode: false };
     }
@@ -100,5 +106,14 @@ export function loadWeddingPrefs(): WeddingPrefs {
 
 export function saveWeddingPrefs(prefs: WeddingPrefs): void {
     if (typeof window === "undefined") return;
-    kvSet(WEDDING_PREFS_KEY, JSON.stringify({ fastMode: prefs.fastMode === true }));
+    kvSet(WEDDING_PREFS_KEY, JSON.stringify({
+        fastMode: prefs.fastMode === true,
+        lastCharacterId: prefs.lastCharacterId || undefined,
+    }));
+}
+
+export function updateWeddingPrefs(partial: Partial<WeddingPrefs>): WeddingPrefs {
+    const next: WeddingPrefs = { ...loadWeddingPrefs(), ...partial };
+    saveWeddingPrefs(next);
+    return next;
 }

@@ -250,3 +250,164 @@
   cursor: pointer;
 }
 .wd-user-card-main { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+/* ══════════ 喜庆主题（不跟随系统浅灰配色） ══════════ */
+.wd-page {
+  background: #fff4e8 !important;
+}
+.wd-page .page-header {
+  background: linear-gradient(180deg, #fff3e4, #fff8ef) !important;
+  border-bottom: 1px solid rgba(190, 40, 60, 0.12);
+}
+.wd-page .page-title {
+  color: #9d1f2f !important;
+  font-weight: 800;
+  letter-spacing: 2px;
+}
+.wd-page .page-back-btn { color: #9d1f2f; }
+.wd-page .page-body {
+  background:
+    radial-gradient(circle at 12% 0%, rgba(255, 198, 140, 0.35), transparent 42%),
+    radial-gradient(circle at 92% 8%, rgba(255, 170, 170, 0.28), transparent 40%),
+    linear-gradient(180deg, #fff5ea 0%, #ffeadb 100%) !important;
+}
+
+.wd-body {
+  position: relative;
+  color: #4b2b25;
+}
+.wd-watermark {
+  position: absolute;
+  top: 70px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: min(78vw, 360px);
+  line-height: 1;
+  font-weight: 900;
+  font-family: "Songti SC", "STSong", "Noto Serif CJK SC", "SimSun", serif;
+  color: rgba(190, 40, 60, 0.075);
+  pointer-events: none;
+  user-select: none;
+  z-index: 0;
+  white-space: nowrap;
+}
+.wd-body > *:not(.wd-watermark) {
+  position: relative;
+  z-index: 1;
+}
+
+.wd-title { color: #9d1f2f; }
+.wd-subtitle { color: #b9684d; opacity: 1; }
+.wd-mode-toggle { color: #8f2d33; opacity: 0.95; }
+
+.wd-chip {
+  background: #fff9ef;
+  border-color: rgba(190, 40, 60, 0.24);
+  color: #8d3a33;
+}
+.wd-chip.is-active {
+  background: linear-gradient(180deg, #d9344f, #b51731);
+  color: #fff7e6;
+  border-color: transparent;
+  box-shadow: 0 4px 12px rgba(185, 25, 52, 0.26);
+}
+.wd-chip-dot { background: #e6b244; }
+
+.wd-card {
+  background: rgba(255, 252, 245, 0.94);
+  border-color: rgba(190, 40, 60, 0.16);
+  box-shadow: 0 8px 22px rgba(160, 50, 50, 0.08);
+}
+.wd-section-title { color: #9d1f2f; opacity: 1; }
+.wd-muted { color: #9a7165; opacity: 1; }
+.wd-empty-title { color: #9d1f2f; }
+.wd-empty code { background: #ffe8da; color: #9d1f2f; }
+
+.wd-profile-card {
+  border-left: 4px solid #c2182f;
+  background: linear-gradient(135deg, #fffdf8 0%, #fff3e6 100%);
+}
+.wd-name { color: #8f1d2c; }
+.wd-amp { color: #c08a4a; }
+.wd-profile-meta { color: #6f463d; opacity: 1; }
+.wd-reason { color: #9a7165; opacity: 1; }
+
+.wd-status-badge {
+  background: #f6e8dc;
+  color: #8d3a33;
+}
+.wd-status-badge[data-status="married"],
+.wd-status-badge[data-status="licensed"] {
+  background: linear-gradient(180deg, #d9344f, #b51731);
+  color: #fff7e6;
+}
+.wd-status-badge[data-status="date_set"],
+.wd-status-badge[data-status="courting"] {
+  background: #f7e3b9;
+  color: #8a5a18;
+}
+.wd-status-badge[data-status="divorce_pending"] { background: #f2d6c8; color: #8f4a2d; }
+.wd-status-badge[data-status="divorced"] { background: #e7ded6; color: #7c655b; }
+
+.wd-timeline .wd-step { color: #7c5a4d; opacity: 0.85; }
+.wd-step-mark { border-color: rgba(190, 40, 60, 0.35); }
+.wd-step.is-done .wd-step-mark {
+  background: #c2182f;
+  border-color: #c2182f;
+  color: #fff7e6;
+}
+.wd-step.is-current { color: #9d1f2f; }
+.wd-step.is-current .wd-step-mark { border-color: #d99a2b; }
+.wd-step-hint { color: #a05a44; opacity: 0.85; }
+
+.wd-gift-box {
+  background: linear-gradient(180deg, #fff4e6, #ffeadb);
+  border: 1px solid rgba(190, 40, 60, 0.1);
+}
+.wd-gift-head { color: #8d3a33; opacity: 0.9; }
+.wd-gift-amount { color: #c2182f; }
+.wd-gift-list { color: #6f463d; opacity: 1; }
+
+.wd-sms-preview {
+  background: #fff0e3;
+  border: 1px dashed rgba(190, 40, 60, 0.28);
+  color: #6b2b26;
+}
+.wd-field-label { color: #8d5b4d; opacity: 1; }
+.wd-input {
+  background: #fffdf8;
+  border-color: rgba(190, 40, 60, 0.25);
+  color: #4b2b25;
+}
+.wd-btn {
+  background: #fff8ee;
+  border-color: rgba(190, 40, 60, 0.25);
+  color: #8f2d33;
+}
+.wd-btn-primary {
+  background: linear-gradient(180deg, #d9344f, #b51731);
+  border-color: transparent;
+  color: #fff7e6;
+  box-shadow: 0 4px 10px rgba(185, 25, 52, 0.22);
+}
+.wd-btn-danger { border-color: rgba(194, 24, 47, 0.55); color: #c2182f; }
+
+.wd-relic-item { background: #fff3e4; border: 1px solid rgba(190, 40, 60, 0.08); }
+.wd-relic-item summary { color: #8f2d33; }
+.wd-relic-date { color: #a37b6c; opacity: 1; }
+.wd-relic-content { color: #5a332b; opacity: 1; }
+
+.wd-sms-row { border-bottom-color: rgba(190, 40, 60, 0.15); }
+.wd-sms-from { color: #c2182f; }
+.wd-sms-time { color: #a37b6c; opacity: 1; }
+.wd-sms-text { color: #5a332b; }
+
+.wd-link-btn { color: #8d5b4d; opacity: 0.85; }
+.wd-link-danger { color: #c2182f; opacity: 1; }
+
+.wd-empty-inline { color: #9a7165; opacity: 1; }
+.wd-spouse { color: #7d3b33; }
+.wd-dates { color: #6f463d; opacity: 1; }
+.wd-gift-label { color: #c2182f; }
+.wd-summary-sub { color: #9d1f2f; opacity: 0.85; }
+.wd-past-item { color: #6f463d; opacity: 0.95; }
