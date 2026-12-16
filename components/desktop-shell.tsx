@@ -17,6 +17,7 @@ import {
   LazyMapApp as MapApp,
   LazyInterviewMagazineApp as InterviewMagazineApp,
   LazyMixologyApp as MixologyApp,
+  LazyWeddingApp as WeddingApp,
   LazyXiaohongshuApp as XiaohongshuApp,
   LazyShoppingApp as ShoppingApp,
   LazyDwellingApp as DwellingApp,
@@ -2378,6 +2379,7 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#121110;color:rgb
   }
 
   function openApp(iconId: DesktopIconId): void {
+    if (iconId === "wedding") setWeddingInitialCharId(null);
     if (isFolderIconId(iconId)) return; // 文件夹 tile 由点击处打开面板，不走这里
     if (customAppIdFromIconId(iconId)) {
       openCustomAppWithBackgroundUpdateCheck(iconId);
@@ -2434,6 +2436,7 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#121110;color:rgb
   const [activeChatSession, setActiveChatSession] = useState<ChatSession | null>(null);
   const [customAppLaunchContext, setCustomAppLaunchContext] = useState<CustomAppLaunchState | null>(null);
   const [appMarketLaunchContext, setAppMarketLaunchContext] = useState<Record<string, unknown> | null>(null);
+  const [weddingInitialCharId, setWeddingInitialCharId] = useState<string | null>(null);
   useEffect(() => {
     const handler = (e: Event) => {
       const detail = (e as CustomEvent).detail;
@@ -2458,6 +2461,11 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#121110;color:rgb
           }
           : null);
         setAppMarketLaunchContext(nextAppId === "appmarket" ? launchContextRecord : null);
+        setWeddingInitialCharId(
+          nextAppId === "wedding" && typeof detail.characterId === "string" && detail.characterId
+            ? detail.characterId
+            : null,
+        );
         if (detail.appId === "resources") {
           setResourcesInitialPage(detail.resourcePage === "vn_assets" || detail.resourcePage === "memory" ? detail.resourcePage : "main");
         }
@@ -4450,6 +4458,10 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#121110;color:rgb
 
     if (activeApp === "interview_magazine") {
       return <InterviewMagazineApp onClose={() => setActiveApp(null)} />;
+    }
+
+    if (activeApp === "wedding") {
+      return <WeddingApp onClose={() => setActiveApp(null)} initialCharacterId={weddingInitialCharId} />;
     }
 
     if (activeApp === "cocreate") {

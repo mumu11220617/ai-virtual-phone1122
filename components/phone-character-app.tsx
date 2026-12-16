@@ -38,6 +38,7 @@ import { loadMomentsConfig, saveMomentsConfig } from "@/lib/moments-storage";
 import type { CanvasBgItem } from "@/lib/character-types";
 import { PageShell } from "@/components/ui/page-shell";
 import { ConfirmDialog } from "@/components/ui/modal";
+import { WeddingRecordSummary } from "@/components/wedding/wedding-record-summary";
 import { AlertCircle, History } from "lucide-react";
 import {
   backupCharacterVersion,
@@ -2537,6 +2538,16 @@ function CharArchiveView({
               ) : (
                 <p className="char-archive-p whitespace-pre-wrap break-words">{briefPersona}</p>
               )}
+            </div>
+          )}
+
+          {/* 婚姻档案 */}
+          {!isEditing && (
+            <div className="char-log-entry mb-4 border-t border-dashed border-[#999] pt-3">
+              <div className="char-log-entry-header">
+                <span>MARRIAGE / 婚姻</span>
+              </div>
+              <WeddingRecordSummary characterId={char.id} perspective="character" />
             </div>
           )}
 

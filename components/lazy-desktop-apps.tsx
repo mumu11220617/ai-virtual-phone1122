@@ -123,6 +123,10 @@ export const LazyAppMarketApp = dynamic(
   () => import("@/components/app-market/app-market-app").then((m) => m.AppMarketApp),
   { ssr: false, loading: noPlaceholder }
 );
+export const LazyWeddingApp = dynamic(
+  () => import("@/components/wedding/wedding-app").then((m) => m.WeddingApp),
+  { ssr: false, loading: noPlaceholder }
+);
 export const LazyCustomAppRunner = dynamic(
   () => import("@/components/app-market/custom-app-runner").then((m) => m.CustomAppRunner),
   { ssr: false, loading: noPlaceholder }

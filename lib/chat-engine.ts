@@ -71,6 +71,7 @@ import { loadAllTracks } from "./music-storage";
 import { getActiveAppTags } from "./content-tag-utils";
 import { isNeteaseConfigured, getUserPlaylists, getPlaylistTracks, checkLoginStatus, loadMusicApiConfig } from "./music-service";
 import { buildCalendarScheduleMarker, getCurrentCalendarScheduleForPrompt } from "./calendar-storage";
+import { buildWeddingPromptForChat } from "./wedding-prompt";
 import { getWeekStartIso } from "./calendar-utils";
 import { buildCharacterTimeContext } from "./character-time";
 import { getPromptTimestampOptionsForTimeContext } from "./prompt-time";
@@ -1982,6 +1983,25 @@ export async function buildChatPromptMessages(
         offlineSummaryTag: preset?.story_summary_tag?.trim() || "summary",
         nativeToolHistory: usesNativeActions,
     });
+    // 囍临门婚庆公司：仅私聊注入婚姻档案/指令提示（user 看不到这条 system 消息）
+    if (!session.isGroup && resolvedAppId === "chat") {
+        const lastUserMessage = [...promptHistory].reverse().find(
+            msg => msg.role === "user" && typeof msg.content === "string" && msg.content.trim() && msg.mediaType !== "tool_result",
+        );
+        const weddingPrompt = buildWeddingPromptForChat({
+            characterId: character.id,
+            characterName: character.name,
+            userName: userIdentity?.name || "用户",
+            lastUserMessage: typeof lastUserMessage?.content === "string" ? lastUserMessage.content : "",
+        });
+        if (weddingPrompt) {
+            llmMessages.push({
+                role: "system",
+                content: weddingPrompt,
+                _debugMeta: { marker: "wedding_state" },
+            });
+        }
+    }
     if (promptProfile?.output === "plain_text") {
         llmMessages.push({
             role: "system",

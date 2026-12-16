@@ -20,6 +20,8 @@ import { sendBrowserNotification } from "./browser-notification";
 import type { MomentPost, MomentComment } from "./moments-types";
 import { attachMomentPhotoInBackground, parseMomentPostResponse } from "./moments-engine";
 import { isAbortError, throwIfAborted } from "./abort-utils";
+import { resolveUserIdentity } from "./settings-storage";
+import { executeWeddingCommand } from "./wedding-engine";
 
 // ── Types ──
 
@@ -141,34 +143,74 @@ function collectActionBlocks(text: string, requireClosingTag: boolean): {
  *   ["角色名"私信]内容[/私信]                  — group (actor)
  *   [群消息 "群名"]内容[/群消息]                — cross-context
  */
+const WEDDING_ACTION_RE = /\[\[\s*ACTION\s*[:：]\s*WEDDING\s*\|([\s\S]*?)\]\]/gi;
+
+/** 收集 [[ACTION:WEDDING | 动作 | 参数...]] 指令块（含未闭合兜底）。 */
+function collectWeddingActions(text: string): {
+    actions: ActionTag[];
+    ranges: Array<{ start: number; end: number }>;
+} {
+    const actions: ActionTag[] = [];
+    const ranges: Array<{ start: number; end: number }> = [];
+    WEDDING_ACTION_RE.lastIndex = 0;
+    let match: RegExpExecArray | null;
+    while ((match = WEDDING_ACTION_RE.exec(text)) !== null) {
+        const content = match[1].trim();
+        if (!content) continue;
+        actions.push({ type: "WEDDING", content, rawText: match[0] });
+        ranges.push({ start: match.index, end: match.index + match[0].length });
+    }
+    if (actions.length === 0) {
+        const openRe = /\[\[\s*ACTION\s*[:：]\s*WEDDING\s*\|/i;
+        const open = openRe.exec(text);
+        if (open && open.index !== undefined) {
+            const content = text
+                .slice(open.index)
+                .replace(openRe, "")
+                .replace(/\]\]\s*$/, "")
+                .trim();
+            if (content) {
+                actions.push({ type: "WEDDING", content, rawText: text.slice(open.index) });
+                ranges.push({ start: open.index, end: text.length });
+            }
+        }
+    }
+    return { actions, ranges };
+}
+
 export function parseActionTags(text: string): {
     cleanText: string;
     actions: ActionTag[];
 } {
-    let cleanText = text;
-
-    // Normalize smart/curly quotes to ASCII quotes for reliable matching.
     const normalized = normalizeActionQuotes(text);
-    let { actions, ranges } = collectActionBlocks(normalized, true);
+    const wedding = collectWeddingActions(normalized);
+    const weddingRanges = wedding.ranges;
 
-    if (actions.length > 0) {
-        cleanText = removeActionRanges(normalized, ranges).trim();
+    const cleanedForRegular = weddingRanges.length > 0
+        ? removeActionRanges(normalized, weddingRanges)
+        : normalized;
+
+    let regular = collectActionBlocks(cleanedForRegular, true);
+    if (regular.actions.length === 0) {
+        const retry = collectActionBlocks(cleanedForRegular, false);
+        if (retry.actions.length > 0) regular = retry;
     }
 
-    // Fallback: open tag without closing tag (AI omitted [/TAG]) — take content to end of text
-    if (actions.length === 0) {
-        ({ actions, ranges } = collectActionBlocks(normalized, false));
-        if (actions.length > 0) {
-            cleanText = removeActionRanges(normalized, ranges).trim();
-        }
+    let cleanText = text;
+    if (weddingRanges.length > 0 || regular.ranges.length > 0) {
+        const withoutRegular = regular.ranges.length > 0
+            ? removeActionRanges(cleanedForRegular, regular.ranges).trim()
+            : cleanedForRegular.trim();
+        cleanText = withoutRegular;
     }
-
     // Strip action shells (AI hallucination cleanup)
     cleanText = stripEmptyActionShells(cleanText);
 
-    return { cleanText, actions };
+    return {
+        cleanText,
+        actions: [...wedding.actions, ...regular.actions],
+    };
 }
-
 
 // ── Empty shell filter ──
 
@@ -247,6 +289,18 @@ export async function dispatchActions(
                 case "群消息":
                     await dispatchGroupChatMessage(action, effectiveCtx);
                     break;
+                case "WEDDING": {
+                    // 仅私聊生效：群聊 / 朋友圈等场景不处理婚嫁指令
+                    if (effectiveCtx.sourceEngine === "group_chat" || effectiveCtx.sourceEngine === "moments") break;
+                    const char = loadCharacters().find(c => c.id === effectiveCtx.characterId);
+                    const userName = resolveUserIdentity(effectiveCtx.characterId, "chat")?.name || "用户";
+                    await executeWeddingCommand(action.content, {
+                        characterId: effectiveCtx.characterId,
+                        characterName: char?.name || "角色",
+                        userName,
+                    });
+                    break;
+                }
             }
         } catch (err) {
             if (isAbortError(err)) return;

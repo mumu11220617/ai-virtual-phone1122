@@ -57,6 +57,9 @@ export function cleanStreamText(raw: string, options?: { stripXmlTags?: readonly
     // 单边开标签（还没闭合）也剥掉，避免预览里露出协议残片
     text = text.replace(/\[状态栏\][\s\S]*?$/gi, "");
     text = text.replace(/\[内心\][\s\S]*?$/gi, "");
+    // 婚嫁 ACTION 指令（[[ACTION:WEDDING | ...]]）：完整块整块剥掉，未闭合的从开头一直隐藏到结尾。
+    text = text.replace(/\[\[\s*ACTION\s*[:：]\s*WEDDING\s*\|[\s\S]*?\]\]/gi, "");
+    text = text.replace(/\[\[\s*ACTION\s*[:：]\s*WEDDING\b[\s\S]*$/i, "");
     // 工具指令参数允许嵌套数组、括号及字符串里的 ]，复用项目统一解析器，不能用 [^]] 截断。
     text = stripTextToolDirectives(text);
     const incompleteTool = text.match(TOOL_DIRECTIVE_START_RE);

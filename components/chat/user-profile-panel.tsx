@@ -35,6 +35,7 @@ import { addChatContact, createOrGetSession } from "@/lib/chat-storage";
 import { kvGet, kvSet, kvRemove } from "@/lib/kv-db";
 import { formatWalletAmount, getWalletBalance, loadWalletState, WALLET_UPDATED_EVENT } from "@/lib/wallet-storage";
 import { ChatFallbackAvatar } from "./chat-fallback-avatar";
+import { WeddingUserCard } from "@/components/wedding/wedding-record-summary";
 import {
     Loader2,
     Bell,
@@ -381,6 +382,16 @@ export function UserProfilePanel({ onClose, className }: UserProfilePanelProps) 
                             </span>
                         </div>
                     </button>
+
+                    {/* 婚姻 */}
+                    <div className="mx-4 mb-4 bg-[var(--c-card)] rounded-2xl p-4"
+                         style={{ boxShadow: "0 8px 24px rgba(0,0,0,0.025)" }}>
+                        <div className="flex items-center justify-between mb-2 px-1">
+                            <span className="ts-14 font-semibold text-[var(--c-text-title)]">婚姻</span>
+                            <span className="ts-11 text-[var(--c-text)] opacity-60">囍临门婚庆公司</span>
+                        </div>
+                        <WeddingUserCard />
+                    </div>
 
                     {/* Quick Features Row */}
                     <div className="mx-4 mb-4 bg-[var(--c-card)] rounded-2xl flex items-center justify-between p-4 px-6"
