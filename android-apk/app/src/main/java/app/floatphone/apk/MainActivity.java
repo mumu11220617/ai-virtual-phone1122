@@ -30,6 +30,7 @@ import java.io.InputStream;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
+import org.json.JSONObject;
 
 /**
  * float 的内嵌壳：页面全部来自 APK 里的 assets/www（不是远程网址）。
@@ -52,6 +53,9 @@ public class MainActivity extends Activity {
     private WebView web;
     private ValueCallback<Uri[]> fileCb;
     private int lastIme = -1;
+    private HealthConnectBridge healthBridge;
+    private String pendingHealthPermissionCallback;
+    private static final int REQ_HEALTH_PERM = 7002;
 
     @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
     @Override
@@ -188,6 +192,10 @@ public class MainActivity extends Activity {
 
         goFullscreen();
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        try {
+            if (Build.VERSION.SDK_INT >= 34) healthBridge = new HealthConnectBridge(this);
+        } catch (Throwable ignored) { }
+        web.addJavascriptInterface(new HealthJs(), "AndroidHealth");
         web.loadUrl(START_URL);
     }
 
@@ -363,5 +371,75 @@ public class MainActivity extends Activity {
     private WebResourceResponse notFound() {
         return new WebResourceResponse("text/plain", "utf-8", 404, "Not Found", null,
                 new ByteArrayInputStream("404".getBytes()));
+    }
+
+    private class HealthJs {
+        @android.webkit.JavascriptInterface
+        public boolean isSupported() {
+            try { return healthBridge != null && healthBridge.isSupported(); } catch (Throwable t) { return false; }
+        }
+
+        @android.webkit.JavascriptInterface
+        public boolean hasPermissions() {
+            try { return healthBridge != null && healthBridge.hasPermissions(); } catch (Throwable t) { return false; }
+        }
+
+        @android.webkit.JavascriptInterface
+        public void requestPermissions(final String callbackId) {
+            pendingHealthPermissionCallback = callbackId;
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        if (healthBridge == null) {
+                            deliverHealth(callbackId, "{\"error\":\"unsupported\"}");
+                            return;
+                        }
+                        MainActivity.this.requestPermissions(HealthConnectBridge.PERMISSIONS, REQ_HEALTH_PERM);
+                    } catch (Throwable t) {
+                        deliverHealth(callbackId, "{\"error\":\"request_failed\"}");
+                    }
+                }
+            });
+        }
+
+        @android.webkit.JavascriptInterface
+        public void readDay(final String dateKey, final String callbackId) {
+            if (healthBridge == null) {
+                deliverHealth(callbackId, "{\"error\":\"unsupported\"}");
+                return;
+            }
+            new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    String json = healthBridge.readDayJson(dateKey);
+                    deliverHealth(callbackId, json);
+                }
+            }).start();
+        }
+    }
+
+    private void deliverHealth(final String callbackId, final String json) {
+        if (callbackId == null) return;
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                String js = "window.__floatHealthCallbacks&&window.__floatHealthCallbacks["
+                        + JSONObject.quote(callbackId) + "](" + JSONObject.quote(json) + ")";
+                web.evaluateJavascript(js, null);
+            }
+        });
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQ_HEALTH_PERM && pendingHealthPermissionCallback != null) {
+            String callbackId = pendingHealthPermissionCallback;
+            pendingHealthPermissionCallback = null;
+            boolean granted = false;
+            try { granted = healthBridge != null && healthBridge.hasPermissions(); } catch (Throwable ignored) { }
+            deliverHealth(callbackId, granted ? "{\"granted\":true}" : "{\"error\":\"permission\"}");
+        }
     }
 }

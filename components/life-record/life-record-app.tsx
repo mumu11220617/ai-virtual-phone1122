@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { LifeRecordModule, LifeRecordThemeId } from '@/lib/life-record/types';
 import LifeRecordPanel from "./LifeRecordPanel";
 import { FourPointStar, LifeIcons } from "./OrnatePrimitives";
+import { hasHealthConnectPermission, isHealthConnectSupported } from "@/lib/life-record/healthConnect";
+import { syncHealthConnectDayToLifeRecord } from "@/lib/life-record/healthSync";
 
 const VALID_MODULES = new Set<string>([
     'overview',
@@ -46,6 +48,24 @@ const LifeRecordApp: React.FC<{ onClose?: () => void }> = ({ onClose }) => {
         };
         window.addEventListener("life-record-toast", onToast);
         return () => window.removeEventListener("life-record-toast", onToast);
+    }, []);
+
+    useEffect(() => {
+        let cancelled = false;
+        const runSync = () => {
+            if (cancelled) return;
+            if (!isHealthConnectSupported() || !hasHealthConnectPermission()) return;
+            void syncHealthConnectDayToLifeRecord().catch(() => {});
+        };
+        runSync();
+        const timer = window.setInterval(runSync, 30 * 60 * 1000);
+        const onVisible = () => { if (document.visibilityState === "visible") runSync(); };
+        document.addEventListener("visibilitychange", onVisible);
+        return () => {
+            cancelled = true;
+            window.clearInterval(timer);
+            document.removeEventListener("visibilitychange", onVisible);
+        };
     }, []);
 
     const openRestoreRef = useRef<(() => void) | null>(null);
@@ -95,9 +115,10 @@ const LifeRecordApp: React.FC<{ onClose?: () => void }> = ({ onClose }) => {
         >
             {/* 顶部半透磨砂手账页眉（自理安全区 --chrome-top） */}
             <header
-                className="shrink-0 relative z-30 border-b backdrop-blur-md"
+                className="shrink-0 relative border-b backdrop-blur-md"
                 style={{
-                    paddingTop: 'var(--chrome-top, var(--safe-top, 0px))',
+                    zIndex: 40,
+                    paddingTop: 'var(--chrome-top, var(--safe-top, var(--page-header-safe-top, 48px)))',
                     background: 'var(--lf-header-bg)',
                     borderColor: 'rgba(255, 255, 255, 0.78)',
                 }}

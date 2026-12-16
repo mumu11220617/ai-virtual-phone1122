@@ -286,8 +286,13 @@ const LifeRecordPanel: React.FC<LifeRecordPanelProps> = ({
     useEffect(() => {
         loadDiary();
         const onTasksChanged = () => { void readTasks().catch(() => addToast('待办读取失败', 'error')); };
+        const onAutoSynced = () => { void readRecords().catch(() => {}); };
         window.addEventListener('time-contract-changed', onTasksChanged);
-        return () => window.removeEventListener('time-contract-changed', onTasksChanged);
+        window.addEventListener('life-record-auto-synced', onAutoSynced);
+        return () => {
+            window.removeEventListener('time-contract-changed', onTasksChanged);
+            window.removeEventListener('life-record-auto-synced', onAutoSynced);
+        };
     }, []);
 
     const saveSettings = async (patch: Partial<LifeRecordSettings>, mutated = true) => {
