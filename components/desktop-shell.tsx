@@ -18,6 +18,7 @@ import {
   LazyInterviewMagazineApp as InterviewMagazineApp,
   LazyMixologyApp as MixologyApp,
   LazyWeddingApp as WeddingApp,
+  LazyLifeRecordApp as LifeRecordApp,
   LazyXiaohongshuApp as XiaohongshuApp,
   LazyShoppingApp as ShoppingApp,
   LazyDwellingApp as DwellingApp,
@@ -4462,6 +4463,10 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#121110;color:rgb
 
     if (activeApp === "wedding") {
       return <WeddingApp onClose={() => setActiveApp(null)} initialCharacterId={weddingInitialCharId} />;
+    }
+
+    if (activeApp === "life_record") {
+      return <LifeRecordApp onClose={() => setActiveApp(null)} />;
     }
 
     if (activeApp === "cocreate") {

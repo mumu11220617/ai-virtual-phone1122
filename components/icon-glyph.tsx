@@ -41,6 +41,7 @@ import {
   mdiGlassCocktail,
   mdiStorefrontOutline,
   mdiRing,
+  mdiBookHeartOutline,
 } from "@mdi/js";
 
 type IconGlyphProps = {
@@ -79,6 +80,7 @@ const MDI_PATHS: Record<IconId, string> = {
   dwelling: mdiHome,
   realitybridge: mdiBridge,
   wedding: mdiRing,
+  life_record: mdiBookHeartOutline,
 };
 
 export function IconGlyph({ id, className }: IconGlyphProps) {

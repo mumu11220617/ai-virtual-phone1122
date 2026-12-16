@@ -22,6 +22,7 @@ import { attachMomentPhotoInBackground, parseMomentPostResponse } from "./moment
 import { isAbortError, throwIfAborted } from "./abort-utils";
 import { resolveUserIdentity } from "./settings-storage";
 import { executeWeddingCommand } from "./wedding-engine";
+import { executeLifeDirectives } from "./life-record/lifeRecords";
 
 // ── Types ──
 
@@ -143,6 +144,23 @@ function collectActionBlocks(text: string, requireClosingTag: boolean): {
  *   ["角色名"私信]内容[/私信]                  — group (actor)
  *   [群消息 "群名"]内容[/群消息]                — cross-context
  */
+const LIFE_ACTION_RE = /\[\[LIFE:[^\]]*\]\]/g;
+
+function collectLifeActions(text: string): {
+    actions: ActionTag[];
+    ranges: Array<{ start: number; end: number }>;
+} {
+    const actions: ActionTag[] = [];
+    const ranges: Array<{ start: number; end: number }> = [];
+    LIFE_ACTION_RE.lastIndex = 0;
+    let match: RegExpExecArray | null;
+    while ((match = LIFE_ACTION_RE.exec(text)) !== null) {
+        actions.push({ type: "LIFE", content: match[0], rawText: match[0] });
+        ranges.push({ start: match.index, end: match.index + match[0].length });
+    }
+    return { actions, ranges };
+}
+
 const WEDDING_ACTION_RE = /\[\[\s*ACTION\s*[:：]\s*WEDDING\s*\|([\s\S]*?)\]\]/gi;
 
 /** 收集 [[ACTION:WEDDING | 动作 | 参数...]] 指令块（含未闭合兜底）。 */
@@ -184,10 +202,11 @@ export function parseActionTags(text: string): {
 } {
     const normalized = normalizeActionQuotes(text);
     const wedding = collectWeddingActions(normalized);
-    const weddingRanges = wedding.ranges;
+    const life = collectLifeActions(normalized);
+    const specialRanges = [...wedding.ranges, ...life.ranges];
 
-    const cleanedForRegular = weddingRanges.length > 0
-        ? removeActionRanges(normalized, weddingRanges)
+    const cleanedForRegular = specialRanges.length > 0
+        ? removeActionRanges(normalized, specialRanges)
         : normalized;
 
     let regular = collectActionBlocks(cleanedForRegular, true);
@@ -197,7 +216,7 @@ export function parseActionTags(text: string): {
     }
 
     let cleanText = text;
-    if (weddingRanges.length > 0 || regular.ranges.length > 0) {
+    if (specialRanges.length > 0 || regular.ranges.length > 0) {
         const withoutRegular = regular.ranges.length > 0
             ? removeActionRanges(cleanedForRegular, regular.ranges).trim()
             : cleanedForRegular.trim();
@@ -208,7 +227,7 @@ export function parseActionTags(text: string): {
 
     return {
         cleanText,
-        actions: [...wedding.actions, ...regular.actions],
+        actions: [...wedding.actions, ...life.actions, ...regular.actions],
     };
 }
 
@@ -299,6 +318,18 @@ export async function dispatchActions(
                         characterName: char?.name || "角色",
                         userName,
                     });
+                    break;
+                }
+                case "LIFE": {
+                    if (effectiveCtx.sourceEngine === "group_chat" || effectiveCtx.sourceEngine === "moments") break;
+                    const char = loadCharacters().find(c => c.id === effectiveCtx.characterId);
+                    if (!char) break;
+                    const addToast = (message: string, type: 'info' | 'success' | 'error' = 'info') => {
+                        if (typeof window !== "undefined") {
+                            window.dispatchEvent(new CustomEvent("life-record-toast", { detail: { message, type } }));
+                        }
+                    };
+                    await executeLifeDirectives(action.content, char as any, addToast);
                     break;
                 }
             }

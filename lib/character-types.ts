@@ -22,6 +22,18 @@ export type Character = {
   polaroidImageX?: number;
   polaroidImageY?: number;
   polaroidImageZoom?: number;
+
+  // 生活记录 App：是否允许该角色查看/代记生活记录（opt-in）
+  lifeRecordEnabled?: boolean;
+  lifeRecordTodoEnabled?: boolean;
+  lifeRecordDietEnabled?: boolean;
+  lifeRecordExerciseEnabled?: boolean;
+  lifeRecordWaterEnabled?: boolean;
+  lifeRecordSleepEnabled?: boolean;
+  lifeRecordPeriodEnabled?: boolean;
+  lifeRecordMedEnabled?: boolean;
+  lifeRecordExpenseEnabled?: boolean;
+  lifeRecordCustomEnabled?: boolean;
 };
 
 export type CanvasBgItem = {

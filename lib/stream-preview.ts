@@ -60,6 +60,9 @@ export function cleanStreamText(raw: string, options?: { stripXmlTags?: readonly
     // 婚嫁 ACTION 指令（[[ACTION:WEDDING | ...]]）：完整块整块剥掉，未闭合的从开头一直隐藏到结尾。
     text = text.replace(/\[\[\s*ACTION\s*[:：]\s*WEDDING\s*\|[\s\S]*?\]\]/gi, "");
     text = text.replace(/\[\[\s*ACTION\s*[:：]\s*WEDDING\b[\s\S]*$/i, "");
+    // 生活记录代记指令（[[LIFE:...]]）
+    text = text.replace(/\[\[LIFE:[^\]]*\]\]/g, "");
+    text = text.replace(/\[\[LIFE:[^\]]*$/g, "");
     // 工具指令参数允许嵌套数组、括号及字符串里的 ]，复用项目统一解析器，不能用 [^]] 截断。
     text = stripTextToolDirectives(text);
     const incompleteTool = text.match(TOOL_DIRECTIVE_START_RE);

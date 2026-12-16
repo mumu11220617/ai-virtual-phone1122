@@ -72,6 +72,7 @@ import { getActiveAppTags } from "./content-tag-utils";
 import { isNeteaseConfigured, getUserPlaylists, getPlaylistTracks, checkLoginStatus, loadMusicApiConfig } from "./music-service";
 import { buildCalendarScheduleMarker, getCurrentCalendarScheduleForPrompt } from "./calendar-storage";
 import { buildWeddingPromptForChat } from "./wedding-prompt";
+import { buildLifeRecordInjection } from "./life-record/lifeRecords";
 import { getWeekStartIso } from "./calendar-utils";
 import { buildCharacterTimeContext } from "./character-time";
 import { getPromptTimestampOptionsForTimeContext } from "./prompt-time";
@@ -1999,6 +2000,20 @@ export async function buildChatPromptMessages(
                 role: "system",
                 content: weddingPrompt,
                 _debugMeta: { marker: "wedding_state" },
+            });
+        }
+    }
+    if (!session.isGroup && resolvedAppId === "chat" && (character as any).lifeRecordEnabled === true) {
+        const lifeRecordPrompt = await buildLifeRecordInjection(
+            character as any,
+            userIdentity?.name || "用户",
+            { forFirePack: false },
+        ).catch(() => "");
+        if (lifeRecordPrompt) {
+            llmMessages.push({
+                role: "system",
+                content: lifeRecordPrompt,
+                _debugMeta: { marker: "life_record_state" },
             });
         }
     }

@@ -39,6 +39,7 @@ import type { CanvasBgItem } from "@/lib/character-types";
 import { PageShell } from "@/components/ui/page-shell";
 import { ConfirmDialog } from "@/components/ui/modal";
 import { WeddingRecordSummary } from "@/components/wedding/wedding-record-summary";
+import { LifeRecordCharacterSettings } from "@/components/life-record/LifeRecordCharacterSettings";
 import { AlertCircle, History } from "lucide-react";
 import {
   backupCharacterVersion,
@@ -2548,6 +2549,16 @@ function CharArchiveView({
                 <span>MARRIAGE / 婚姻</span>
               </div>
               <WeddingRecordSummary characterId={char.id} perspective="character" />
+            </div>
+          )}
+
+          {/* 生活记录角色开关 */}
+          {!isEditing && (
+            <div className="char-log-entry mb-4 border-t border-dashed border-[#999] pt-3">
+              <div className="char-log-entry-header">
+                <span>LIFE RECORD / 生活记录</span>
+              </div>
+              <LifeRecordCharacterSettings characterId={char.id} />
             </div>
           )}
 
