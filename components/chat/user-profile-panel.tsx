@@ -35,7 +35,6 @@ import { addChatContact, createOrGetSession } from "@/lib/chat-storage";
 import { kvGet, kvSet, kvRemove } from "@/lib/kv-db";
 import { formatWalletAmount, getWalletBalance, loadWalletState, WALLET_UPDATED_EVENT } from "@/lib/wallet-storage";
 import { ChatFallbackAvatar } from "./chat-fallback-avatar";
-import { WeddingUserCard } from "@/components/wedding/wedding-record-summary";
 import {
     Loader2,
     Bell,
@@ -384,13 +383,21 @@ export function UserProfilePanel({ onClose, className }: UserProfilePanelProps) 
                     </button>
 
                     {/* 婚姻 */}
-                    <div className="mx-4 mb-4 bg-[var(--c-card)] rounded-2xl p-4"
+                    <div className="mx-4 mb-4 bg-[var(--c-card)] rounded-2xl px-4 py-1 flex flex-col"
                          style={{ boxShadow: "0 8px 24px rgba(0,0,0,0.025)" }}>
-                        <div className="flex items-center justify-between mb-2 px-1">
-                            <span className="ts-14 font-semibold text-[var(--c-text-title)]">婚姻</span>
-                            <span className="ts-11 text-[var(--c-text)] opacity-60">囍临门婚庆公司</span>
-                        </div>
-                        <WeddingUserCard />
+                        <button
+                            className="flex items-center gap-3 py-3.5 w-full"
+                            onClick={() => {
+                                window.dispatchEvent(new CustomEvent("open-app", { detail: { appId: "wedding" } }));
+                            }}
+                        >
+                            <Heart size={18} className="text-[var(--c-icon)] opacity-70" strokeWidth={1.25} />
+                            <div className="flex flex-col flex-1 text-left gap-0.5">
+                                <span className="ts-14 font-semibold text-[var(--c-text-title)]">婚姻</span>
+                                <span className="ts-11 text-[var(--c-text)] opacity-70">查看完整婚姻档案（囍临门婚庆公司）</span>
+                            </div>
+                            <ChevronRight size={16} className="text-[var(--c-icon)] opacity-50" />
+                        </button>
                     </div>
 
                     {/* Quick Features Row */}

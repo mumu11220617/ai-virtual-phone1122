@@ -5,7 +5,9 @@ import { kvGet, kvSet, registerKvMigration } from "./kv-db";
 import type { WeddingRecord, WeddingStatus } from "./wedding-types";
 
 export const WEDDING_STORAGE_KEY = "ai_phone_wedding_v1";
+export const WEDDING_PREFS_KEY = "ai_phone_wedding_prefs_v1";
 registerKvMigration(WEDDING_STORAGE_KEY);
+registerKvMigration(WEDDING_PREFS_KEY);
 
 export const WEDDING_UPDATED_EVENT = "wedding-updated";
 
@@ -78,4 +80,25 @@ export function findActiveWeddingRecord(excludeCharacterId?: string): WeddingRec
 /** 所有已离婚（且当前没有新档案）的过往婚档里查找……直接返回全部档案即可 */
 export function loadAllWeddingRecordsSnapshot(): WeddingRecord[] {
     return loadStore().records;
+}
+
+export type WeddingPrefs = {
+    fastMode: boolean;
+};
+
+export function loadWeddingPrefs(): WeddingPrefs {
+    if (typeof window === "undefined") return { fastMode: false };
+    try {
+        const raw = kvGet(WEDDING_PREFS_KEY);
+        if (!raw) return { fastMode: false };
+        const parsed = JSON.parse(raw) as Partial<WeddingPrefs>;
+        return { fastMode: parsed.fastMode === true };
+    } catch {
+        return { fastMode: false };
+    }
+}
+
+export function saveWeddingPrefs(prefs: WeddingPrefs): void {
+    if (typeof window === "undefined") return;
+    kvSet(WEDDING_PREFS_KEY, JSON.stringify({ fastMode: prefs.fastMode === true }));
 }

@@ -18,7 +18,9 @@ import {
 } from "@/lib/wedding-engine";
 import {
     WEDDING_UPDATED_EVENT,
+    loadWeddingPrefs,
     loadWeddingRecords,
+    saveWeddingPrefs,
     saveWeddingRecord,
 } from "@/lib/wedding-storage";
 import type { WeddingRecord } from "@/lib/wedding-types";
@@ -51,7 +53,7 @@ export function WeddingApp({ onClose, initialCharacterId }: Props) {
         const firstWithRecord = loadWeddingRecords()[0]?.charId;
         return firstWithRecord || loadCharacters()[0]?.id || "";
     });
-    const [fastMode, setFastMode] = useState(false);
+    const [fastMode, setFastMode] = useState(() => loadWeddingPrefs().fastMode);
     const [copied, setCopied] = useState(false);
     const [confirmVoid, setConfirmVoid] = useState(false);
     const [nowMs, setNowMs] = useState(() => Date.now());
@@ -147,7 +149,11 @@ export function WeddingApp({ onClose, initialCharacterId }: Props) {
                         <input
                             type="checkbox"
                             checked={fastMode}
-                            onChange={event => setFastMode(event.target.checked)}
+                            onChange={event => {
+                                const next = event.target.checked;
+                                setFastMode(next);
+                                saveWeddingPrefs({ fastMode: next });
+                            }}
                         />
                         <span>{fastMode ? "测试快进" : "正式模式"}</span>
                     </label>
