@@ -405,19 +405,8 @@ async function generateImageViaServerOrProxy(params: {
       throw error;
     }
   }
-  const baseUrlKey = normalizeBaseUrl(params.settings.baseUrl);
-  if (!directCorsFailedBaseUrls.has(baseUrlKey)) {
-    try {
-      return await generateImageDirect(params);
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      // 只有连接层失败(CORS/断网)才回落;API 自身的错误(密钥无效、余额不足等)
-      // 说明直连是通的,换服务端转发也会得到同样错误,直接抛出避免重复计费。
-      if (!message.includes("浏览器直连失败")) throw error;
-      throwIfAborted(params.signal);
-      directCorsFailedBaseUrls.add(baseUrlKey);
-    }
-  }
+  // 用户明确选了「服务端转发」就老老实实走本站 /api/image-generation，
+  // 不再偷偷先直连探测（直连超时会一等等 360 秒，且报错误导成直连超时）。
   return generateImageViaServer(params);
 }
 
@@ -430,11 +419,11 @@ async function generateImageViaServer(params: {
   const { settings, prompt, referenceImageDataUrl, signal } = params;
   throwIfAborted(signal);
   // 防"无限卡住":函数被平台中途击杀时流可能既不关闭也不报错。
-  // 总超时 180s + 断流检测(心跳每 3s 一个字节,超过 25s 没有任何字节视为断流)。
+  // 总超时 360s + 断流检测(心跳每 3s 一个字节,超过 25s 没有任何字节视为断流)。
   const controller = new AbortController();
   const onOuterAbort = () => controller.abort();
   if (signal) signal.addEventListener("abort", onOuterAbort, { once: true });
-  const totalTimer = setTimeout(() => controller.abort(), 180_000);
+  const totalTimer = setTimeout(() => controller.abort(), 360_000);
   try {
     // x-stream-heartbeat:服务端以心跳流响应,真正的结果附在流末尾的 @@RESULT@@ 标记后。
     // 避免托管平台对缓冲响应的 10~26s 超时把慢生图(30~120s)掐成 504。
@@ -503,6 +492,11 @@ async function generateImageViaServer(params: {
       }
     }
     return { b64: data.b64, mimeType: data.mimeType, revisedPrompt: data.revisedPrompt };
+  } catch (error) {
+    if (controller.signal.aborted && !signal?.aborted) {
+      throw new Error("生图请求超时（360 秒未返回）");
+    }
+    throw error;
   } finally {
     clearTimeout(totalTimer);
     if (signal) signal.removeEventListener("abort", onOuterAbort);
