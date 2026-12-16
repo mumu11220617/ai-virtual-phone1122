@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type CSSProperties } from "react";
-import { BookOpen, Check, ChevronDown, Code2, SlidersHorizontal, UserRound, X } from "lucide-react";
+import { BookOpen, Check, ChevronDown, Code2, Layers, SlidersHorizontal, UserRound, X } from "lucide-react";
 import { CHAT_APP_SETTINGS_UPDATED_EVENT, loadChatAppSettings } from "@/lib/chat-storage";
 import {
     getFloatingDockState,
@@ -16,11 +16,12 @@ import {
     getCharacterBinding,
     loadApiConfigs,
     loadBindingConfig,
+    loadPresets,
     loadWorldBooks,
     saveBindingConfig,
     setCharacterBinding,
 } from "@/lib/settings-storage";
-import type { ApiConfig, BindingConfig, BindingSlot, WorldBookConfig } from "@/lib/settings-types";
+import type { ApiConfig, BindingConfig, BindingSlot, PresetConfig, WorldBookConfig } from "@/lib/settings-types";
 import { loadCharacters } from "@/lib/character-storage";
 import type { Character } from "@/lib/character-types";
 
@@ -62,6 +63,7 @@ export function QuickActionFloat() {
     const [selectedCharId, setSelectedCharId] = useState("");
     const [config, setConfig] = useState<BindingConfig>(EMPTY_BINDING_CONFIG);
     const [apiConfigs, setApiConfigs] = useState<ApiConfig[]>([]);
+    const [presets, setPresets] = useState<PresetConfig[]>([]);
     const [worldBooks, setWorldBooks] = useState<WorldBookConfig[]>([]);
     const [characters, setCharacters] = useState<Character[]>([]);
     const [floatingPosition, setFloatingPosition] = useState<FloatingPosition | null>(null);
@@ -86,6 +88,7 @@ export function QuickActionFloat() {
         const nextCharacters = loadCharacters();
         setConfig(loadBindingConfig());
         setApiConfigs(loadApiConfigs());
+        setPresets(loadPresets());
         setWorldBooks(loadWorldBooks());
         setCharacters(nextCharacters);
         setSelectedCharId(prev => {
@@ -117,9 +120,11 @@ export function QuickActionFloat() {
         const handleBindingsUpdated = () => reloadData();
         const handleFocus = () => reloadData();
         window.addEventListener("settings-bindings-updated", handleBindingsUpdated);
+        window.addEventListener("settings-presets-updated", handleBindingsUpdated);
         window.addEventListener("focus", handleFocus);
         return () => {
             window.removeEventListener("settings-bindings-updated", handleBindingsUpdated);
+            window.removeEventListener("settings-presets-updated", handleBindingsUpdated);
             window.removeEventListener("focus", handleFocus);
         };
     }, [enabled, reloadData]);
@@ -205,6 +210,8 @@ export function QuickActionFloat() {
         () => characters.find(character => character.id === selectedCharId) || null,
         [characters, selectedCharId]
     );
+    const selectedPresetName = currentSlot.presetId ? itemName(presets, currentSlot.presetId) : "";
+    const inheritedPresetName = scope === "character" ? itemName(presets, config.globalDefaults.presetId) : "";
     const selectedWorldBookIds = currentSlot.worldBookIds || [];
     const selectedWorldBookNames = selectedWorldBookIds.map(id => itemName(worldBooks, id)).filter(Boolean);
     const inheritedApiName = scope === "character" ? itemName(apiConfigs, config.globalDefaults.apiConfigId) : "";
@@ -227,6 +234,19 @@ export function QuickActionFloat() {
         persistConfig(setCharacterBinding(config, {
             ...binding,
             defaults: { ...binding.defaults, apiConfigId: apiConfigId || undefined },
+        }));
+    }, [config, persistConfig, scope, selectedCharId]);
+
+    const updatePreset = useCallback((presetId: string | undefined) => {
+        if (scope === "global") {
+            persistConfig({ ...config, globalDefaults: { ...config.globalDefaults, presetId: presetId || undefined } });
+            return;
+        }
+        if (!selectedCharId) return;
+        const binding = getCharacterBinding(config, selectedCharId);
+        persistConfig(setCharacterBinding(config, {
+            ...binding,
+            defaults: { ...binding.defaults, presetId: presetId || undefined },
         }));
     }, [config, persistConfig, scope, selectedCharId]);
 
@@ -385,6 +405,11 @@ export function QuickActionFloat() {
         : inheritedApiName
             ? `继承全局：${inheritedApiName}`
             : "继承全局";
+    const inheritPresetLabel = scope === "global"
+        ? "未设置"
+        : inheritedPresetName
+            ? `继承全局：${inheritedPresetName}`
+            : "继承全局";
     const inheritWorldBookLabel = scope === "global"
         ? "未设置"
         : inheritedWorldBookNames.length > 0
@@ -541,6 +566,40 @@ export function QuickActionFloat() {
                                     >
                                         <span>{api.name || api.defaultModel || api.provider}</span>
                                         {currentSlot.apiConfigId === api.id ? <Check size={15} /> : null}
+                                    </button>
+                                ))}
+                            </div>
+                        </section>
+
+                        <section className="quick-action-section" data-disabled={characterDisabled ? "" : undefined}>
+                            <div className="quick-action-section-heading">
+                                <span><Layers size={16} />预设</span>
+                                {currentSlot.presetId ? <small>{selectedPresetName}</small> : <small>{scope === "global" ? "未设置" : "继承"}</small>}
+                            </div>
+                            <div className="quick-action-option-list">
+                                <button
+                                    type="button"
+                                    className="quick-action-option"
+                                    data-selected={!currentSlot.presetId}
+                                    disabled={characterDisabled}
+                                    onClick={() => updatePreset(undefined)}
+                                >
+                                    <span>{inheritPresetLabel}</span>
+                                    {!currentSlot.presetId ? <Check size={15} /> : null}
+                                </button>
+                                {presets.length === 0 ? (
+                                    <div className="quick-action-empty">暂无预设</div>
+                                ) : presets.map(preset => (
+                                    <button
+                                        type="button"
+                                        key={preset.id}
+                                        className="quick-action-option"
+                                        data-selected={currentSlot.presetId === preset.id}
+                                        disabled={characterDisabled}
+                                        onClick={() => updatePreset(preset.id)}
+                                    >
+                                        <span>{preset.name}</span>
+                                        {currentSlot.presetId === preset.id ? <Check size={15} /> : null}
                                     </button>
                                 ))}
                             </div>
