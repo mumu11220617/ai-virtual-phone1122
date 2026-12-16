@@ -386,7 +386,6 @@ public class MainActivity extends Activity {
 
         @android.webkit.JavascriptInterface
         public void requestPermissions(final String callbackId) {
-            pendingHealthPermissionCallback = callbackId;
             runOnUiThread(new Runnable() {
                 @Override
                 public void run() {
@@ -395,9 +394,21 @@ public class MainActivity extends Activity {
                             deliverHealth(callbackId, "{\"error\":\"unsupported\"}");
                             return;
                         }
-                        MainActivity.this.requestPermissions(HealthConnectBridge.PERMISSIONS, REQ_HEALTH_PERM);
+                        Intent intent = new Intent("android.health.connect.action.MANAGE_HEALTH_PERMISSIONS");
+                        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        intent.putExtra("android.intent.extra.PACKAGE_NAME", getPackageName());
+                        startActivity(intent);
+                        deliverHealth(callbackId, "{\"error\":\"permission_settings\"}");
                     } catch (Throwable t) {
-                        deliverHealth(callbackId, "{\"error\":\"request_failed\"}");
+                        try {
+                            Intent fallback = new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+                            fallback.setData(Uri.parse("package:" + getPackageName()));
+                            fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                            startActivity(fallback);
+                            deliverHealth(callbackId, "{\"error\":\"permission_settings\"}");
+                        } catch (Throwable t2) {
+                            deliverHealth(callbackId, "{\"error\":\"request_failed\"}");
+                        }
                     }
                 }
             });

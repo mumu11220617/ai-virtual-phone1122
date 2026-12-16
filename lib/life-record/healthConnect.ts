@@ -30,6 +30,7 @@ function registerCallback(id: string, resolve: (value: any) => void, reject: (er
             const data = typeof payload === "string" ? JSON.parse(payload) : payload;
             if (data && data.error) {
                 if (data.error === "permission") reject(new Error("未授予 Health Connect 权限"));
+                else if (data.error === "permission_settings") reject(new Error("已打开 Health Connect 权限页：请允许 float 读取步数、睡眠、活动消耗、锻炼，然后回来再点一次读取"));
                 else if (data.error === "unsupported") reject(new Error("这台设备的系统/APK 不支持 Health Connect 读取（需要 Android 14+ 的 float APK）"));
                 else reject(new Error(String(data.error)));
                 return;
