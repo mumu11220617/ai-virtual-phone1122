@@ -415,7 +415,7 @@ public class MainActivity extends Activity {
         }
 
         @android.webkit.JavascriptInterface
-        public void readDay(final String dateKey, final String callbackId) {
+        public void readDay(final String callbackId, final String dateKey) {
             if (healthBridge == null) {
                 deliverHealth(callbackId, "{\"error\":\"unsupported\"}");
                 return;
