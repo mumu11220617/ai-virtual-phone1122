@@ -16,6 +16,7 @@ import android.health.connect.datatypes.StepsRecord;
 import android.os.OutcomeReceiver;
 
 import org.json.JSONObject;
+import org.json.JSONArray;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -92,7 +93,8 @@ public class HealthConnectBridge {
             List<ActiveCaloriesBurnedRecord> calorieRecords = readRecords(manager, ActiveCaloriesBurnedRecord.class, dayFilter);
             if (calorieRecords != null) {
                 for (ActiveCaloriesBurnedRecord record : calorieRecords) {
-                    activeKcal += record.getEnergy().getInCalories();
+                    // 平台 Energy 的 getInCalories() 返回的是「小卡」(kcal × 1000)
+                    activeKcal += record.getEnergy().getInCalories() / 1000.0;
                 }
             }
 
@@ -108,19 +110,53 @@ public class HealthConnectBridge {
             long sleepMinutes = 0;
             Instant sleepAt = null;
             Instant wakeAt = null;
+            JSONArray stagesOut = new JSONArray();
             List<SleepSessionRecord> sleepRecords = readRecords(manager, SleepSessionRecord.class, sleepFilter);
             if (sleepRecords != null) {
+                // 取睡眠窗口里最长的一段睡眠
+                SleepSessionRecord best = null;
+                long bestLength = 0;
                 for (SleepSessionRecord record : sleepRecords) {
-                    Instant start = record.getStartTime();
-                    Instant end = record.getEndTime();
-                    long mins = durationOverlapMinutes(start, end, dayStart.minus(Duration.ofHours(12)), dayEnd);
-                    if (mins <= 0) continue;
-                    if (sleepAt == null || start.isBefore(sleepAt)) sleepAt = start;
-                    if (wakeAt == null || end.isAfter(wakeAt)) wakeAt = end;
-                    sleepMinutes += mins;
+                    long length = Duration.between(record.getStartTime(), record.getEndTime()).toMillis();
+                    if (length > bestLength) {
+                        bestLength = length;
+                        best = record;
+                    }
+                }
+                if (best != null) {
+                    long onset = -1;
+                    long wake = -1;
+                    long asleepMs = 0;
+                    List<SleepSessionRecord.Stage> rawStages = best.getStages();
+                    if (rawStages != null) {
+                        for (SleepSessionRecord.Stage stage : rawStages) {
+                            String name = stageName(stage.getType());
+                            long startMs = stage.getStartTime().toEpochMilli();
+                            long endMs = stage.getEndTime().toEpochMilli();
+                            if (endMs <= startMs) continue;
+                            JSONObject item = new JSONObject();
+                            item.put("type", name);
+                            item.put("start", startMs);
+                            item.put("end", endMs);
+                            stagesOut.put(item);
+                            if (isAsleepStage(name)) {
+                                asleepMs += (endMs - startMs);
+                                if (onset < 0 || startMs < onset) onset = startMs;
+                                if (endMs > wake) wake = endMs;
+                            }
+                        }
+                    }
+                    if (onset < 0 || wake <= onset) {
+                        onset = best.getStartTime().toEpochMilli();
+                        wake = best.getEndTime().toEpochMilli();
+                        asleepMs = wake - onset;
+                        stagesOut = new JSONArray();
+                    }
+                    sleepAt = Instant.ofEpochMilli(onset);
+                    wakeAt = Instant.ofEpochMilli(wake);
+                    sleepMinutes = Math.max(0, Math.min(24 * 60, Math.round(asleepMs / 60000.0)));
                 }
             }
-            if (sleepMinutes > 24 * 60) sleepMinutes = 24 * 60;
 
             JSONObject out = new JSONObject();
             out.put("date", dateKey);
@@ -131,6 +167,7 @@ public class HealthConnectBridge {
             DateTimeFormatter hm = DateTimeFormatter.ofPattern("HH:mm").withZone(zone);
             if (sleepAt != null) out.put("sleepAt", hm.format(sleepAt));
             if (wakeAt != null) out.put("wakeAt", hm.format(wakeAt));
+            if (stagesOut.length() > 0) out.put("stages", stagesOut);
             return out.toString();
         } catch (Throwable t) {
             try {
@@ -141,15 +178,6 @@ public class HealthConnectBridge {
                 return "{\"error\":\"read_failed\"}";
             }
         }
-    }
-
-    private <T extends android.health.connect.datatypes.Record> List<T> readRecords(
-            HealthConnectManager manager,
-            Class<T> recordClass,
-            TimeRangeFilter filter,
-            Context unused
-    ) {
-        return null;
     }
 
     private <T extends android.health.connect.datatypes.Record> List<T> readRecords(
@@ -186,6 +214,21 @@ public class HealthConnectBridge {
         } catch (Throwable t) {
             return null;
         }
+    }
+
+    private static boolean isAsleepStage(String name) {
+        return "light".equals(name) || "deep".equals(name) || "rem".equals(name) || "sleeping".equals(name);
+    }
+
+    private static String stageName(int type) {
+        if (type == SleepSessionRecord.StageType.STAGE_TYPE_AWAKE
+                || type == SleepSessionRecord.StageType.STAGE_TYPE_AWAKE_IN_BED
+                || type == SleepSessionRecord.StageType.STAGE_TYPE_AWAKE_OUT_OF_BED) return "awake";
+        if (type == SleepSessionRecord.StageType.STAGE_TYPE_SLEEPING_LIGHT) return "light";
+        if (type == SleepSessionRecord.StageType.STAGE_TYPE_SLEEPING_DEEP) return "deep";
+        if (type == SleepSessionRecord.StageType.STAGE_TYPE_SLEEPING_REM) return "rem";
+        if (type == SleepSessionRecord.StageType.STAGE_TYPE_SLEEPING) return "sleeping";
+        return "unknown";
     }
 
     private static long durationOverlapMinutes(Instant start, Instant end, Instant rangeStart, Instant rangeEnd) {

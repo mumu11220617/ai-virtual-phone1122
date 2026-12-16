@@ -48,6 +48,7 @@ export async function syncHealthConnectDayToLifeRecord(dateKey: string = getLoca
                 ...(day.sleepDurationMin ? { durationMin: day.sleepDurationMin } : {}),
                 ...(day.sleepAt ? { sleepAt: day.sleepAt } : {}),
                 ...(day.wakeAt ? { wakeAt: day.wakeAt } : {}),
+                ...(Array.isArray((day as any).stages) && (day as any).stages.length ? { stages: (day as any).stages } : {}),
                 note: "Health Connect 自动同步",
                 source: "health_connect",
             },
@@ -60,10 +61,7 @@ export async function syncHealthConnectDayToLifeRecord(dateKey: string = getLoca
     const toSave = entries.filter(entry => {
         const prev = existing.find(r => r.id === entry.id);
         if (!prev) return true;
-        return JSON.stringify({
-            ...prev.payload,
-            steps: prev.payload?.steps,
-        }) !== JSON.stringify(entry.payload) || prev.date !== entry.date;
+        return JSON.stringify(prev.payload) !== JSON.stringify(entry.payload) || prev.date !== entry.date;
     });
     if (toSave.length === 0) return false;
     await DB.saveLifeRecords(toSave);
