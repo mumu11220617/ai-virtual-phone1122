@@ -2024,44 +2024,58 @@ export async function buildChatPromptMessages(
         }
     }
     // 扩展连接 · 实时感知：天气 / 新闻热点 / 当前时间 / 今日特殊日期 / 用户位置 / 用户当地节假日
-    if (!session.isGroup && resolvedAppId === "chat") {
+    // 仅线上私聊注入；线下不注入也不拉网络（避免拉取网络阻塞线下回复）。
+    // 整体加 8 秒超时兜底：线上网络卡住时本轮跳过，不让聊天干等。
+    if (!session.isGroup && resolvedAppId === "chat" && !isOfflineMode) {
         try {
-            const realtimeCfg = weatherForCharacter(loadRealtimeConfig(), character.id);
-            const includeTime = loadChatAppSettings().timeAware !== false;
-            const charTz = character.timeZone || undefined;
-            if (realtimeCfg.weatherEnabled || realtimeCfg.newsEnabled) {
-                const userLocation = await getUserLocationContext(userIdentity?.name || "用户", character.id, true).catch(() => "");
-                const world = await RealtimeContextManager.buildFullContext(realtimeCfg, charTz, {
-                    includeTime,
-                    userLocation: Promise.resolve(userLocation),
-                }).catch(() => "");
-                if (world) {
-                    llmMessages.push({
-                        role: "system",
-                        content: world,
-                        _debugMeta: { marker: "realtime_world" },
-                    });
+            const buildRealtimeMessages = async (): Promise<LLMMessage[]> => {
+                const extra: LLMMessage[] = [];
+                const realtimeCfg = weatherForCharacter(loadRealtimeConfig(), character.id);
+                const includeTime = loadChatAppSettings().timeAware !== false;
+                const charTz = character.timeZone || undefined;
+                if (realtimeCfg.weatherEnabled || realtimeCfg.newsEnabled) {
+                    const userLocation = await getUserLocationContext(userIdentity?.name || "用户", character.id, true).catch(() => "");
+                    const world = await RealtimeContextManager.buildFullContext(realtimeCfg, charTz, {
+                        includeTime,
+                        userLocation: Promise.resolve(userLocation),
+                    }).catch(() => "");
+                    if (world) {
+                        extra.push({
+                            role: "system",
+                            content: world,
+                            _debugMeta: { marker: "realtime_world" },
+                        });
+                    }
+                } else if (includeTime) {
+                    const specialDates = RealtimeContextManager.checkSpecialDates(charTz);
+                    if (specialDates.length > 0) {
+                        extra.push({
+                            role: "system",
+                            content: `\n### 【今日特殊】\n${specialDates.join("、")}\n`,
+                            _debugMeta: { marker: "realtime_world" },
+                        });
+                    }
                 }
-            } else if (includeTime) {
-                const specialDates = RealtimeContextManager.checkSpecialDates(charTz);
-                if (specialDates.length > 0) {
-                    llmMessages.push({
-                        role: "system",
-                        content: `\n### 【今日特殊】\n${specialDates.join("、")}\n`,
-                        _debugMeta: { marker: "realtime_world" },
-                    });
+                if (realtimeCfg.userHolidays?.enabled) {
+                    const holiday = await RealtimeContextManager.getUserHoliday(realtimeCfg, userIdentity?.name || "用户").catch(() => "");
+                    if (holiday) {
+                        extra.push({
+                            role: "system",
+                            content: `\n### ${userIdentity?.name || "用户"} 所在地的节假日\n- ${holiday}\n`,
+                            _debugMeta: { marker: "realtime_world" },
+                        });
+                    }
                 }
-            }
-            if (realtimeCfg.userHolidays?.enabled) {
-                const holiday = await RealtimeContextManager.getUserHoliday(realtimeCfg, userIdentity?.name || "用户").catch(() => "");
-                if (holiday) {
-                    llmMessages.push({
-                        role: "system",
-                        content: `\n### ${userIdentity?.name || "用户"} 所在地的节假日\n- ${holiday}\n`,
-                        _debugMeta: { marker: "realtime_world" },
-                    });
-                }
-            }
+                return extra;
+            };
+            const realtimeMessages = await Promise.race([
+                buildRealtimeMessages(),
+                new Promise<LLMMessage[]>((resolve) => setTimeout(() => {
+                    console.warn("[ChatEngine] 实时感知注入超时（8s），本轮跳过");
+                    resolve([]);
+                }, 8000)),
+            ]);
+            llmMessages.push(...realtimeMessages);
         } catch (err) {
             console.warn("[ChatEngine] 实时感知注入失败:", err);
         }

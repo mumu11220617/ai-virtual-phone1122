@@ -256,6 +256,8 @@ export const RealtimeContextManager = {
      * 使用 Brave Search API 获取新闻（通过自建 Cloudflare Worker 代理）
      */
     fetchBraveNews: async (apiKey: string): Promise<NewsItem[]> => {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 6000);
         try {
             // 使用自建的 Cloudflare Worker 代理
             const workerUrl = `${getProxyWorkerUrl()}/news?q=热点新闻&count=5&country=cn`;
@@ -264,7 +266,7 @@ export const RealtimeContextManager = {
                 headers: {
                     'Accept': 'application/json',
                     'X-Brave-API-Key': apiKey  // Worker 需要这个 header
-                }, __sullyHandlesFailure: true
+                }, signal: controller.signal, __sullyHandlesFailure: true
             } as RequestInit);
 
             if (!response.ok) {
@@ -287,6 +289,8 @@ export const RealtimeContextManager = {
         } catch (e) {
             console.warn('Brave Search failed:', e);
             return [];
+        } finally {
+            clearTimeout(timer);
         }
     },
 
@@ -338,8 +342,10 @@ export const RealtimeContextManager = {
      * 备用新闻源 - 使用Hacker News API（总是可用）
      */
     fetchBackupNews: async (): Promise<NewsItem[]> => {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 6000);
         try {
-            const response = await fetch('https://hacker-news.firebaseio.com/v0/topstories.json', { __sullyHandlesFailure: true } as RequestInit);
+            const response = await fetch('https://hacker-news.firebaseio.com/v0/topstories.json', { signal: controller.signal, __sullyHandlesFailure: true } as RequestInit);
             if (!response.ok) return [];
 
             const ids = await safeResponseJson(response);
@@ -347,7 +353,7 @@ export const RealtimeContextManager = {
 
             const stories = await Promise.all(
                 topIds.map(async (id: number) => {
-                    const storyRes = await fetch(`https://hacker-news.firebaseio.com/v0/item/${id}.json`, { __sullyHandlesFailure: true } as RequestInit);
+                    const storyRes = await fetch(`https://hacker-news.firebaseio.com/v0/item/${id}.json`, { signal: controller.signal, __sullyHandlesFailure: true } as RequestInit);
                     return safeResponseJson(storyRes);
                 })
             );
@@ -359,6 +365,8 @@ export const RealtimeContextManager = {
             }));
         } catch (e) {
             return [];
+        } finally {
+            clearTimeout(timer);
         }
     },
 

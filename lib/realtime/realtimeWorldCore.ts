@@ -645,9 +645,11 @@ export const fetchHotNews = async (platforms?: string[], perPlatform = 12, total
 
     const perPlatformResults = await Promise.all(list.map(async (p): Promise<NewsItem[]> => {
         const label = HOTNEWS_PLATFORM_LABELS[p] || p;
+        const controller = new AbortController();
+        const abortTimer = setTimeout(() => controller.abort(), 6000);
         try {
             const res = await fetch(`${HOTNEWS_API_BASE_URL}/?platform=${encodeURIComponent(p)}`, {
-                headers: { 'Accept': 'application/json' }, __sullyHandlesFailure: true,
+                headers: { 'Accept': 'application/json' }, signal: controller.signal, __sullyHandlesFailure: true,
             } as RequestInit);
             if (!res.ok) {
                 console.warn(`[hot_news] ${label}(${p}) HTTP ${res.status}`);
@@ -672,6 +674,8 @@ export const fetchHotNews = async (platforms?: string[], perPlatform = 12, total
         } catch (e: any) {
             console.warn(`[hot_news] ${label}(${p}) ✗ 拉取失败（多半是 CORS / 网络）:`, e?.message || e);
             return [];
+        } finally {
+            clearTimeout(abortTimer);
         }
     }));
 
