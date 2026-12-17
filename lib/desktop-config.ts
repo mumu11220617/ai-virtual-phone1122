@@ -10,6 +10,7 @@ export type IconId =
   | "game"
   | "appmarket"
   | "xiaohongshu"
+  | "xhs_free_roam"
   | "dwelling"
   | "checkphone"
   | "shopping"
@@ -64,6 +65,7 @@ export const PAGE_2_DEFAULT: IconId[] = [
   "game",
   "appmarket",
   "xiaohongshu",
+  "xhs_free_roam",
   "dwelling",
   "story",
   "vnmode",
@@ -88,6 +90,12 @@ export const ICONS: Record<IconId, IconMeta> = {
   xiaohongshu: {
     id: "xiaohongshu",
     label: "\u5C0F\u7EA2\u4E66",
+    tone: "var(--c-icon-rose)",
+    placeholder: false
+  },
+  xhs_free_roam: {
+    id: "xhs_free_roam",
+    label: "自由活动",
     tone: "var(--c-icon-rose)",
     placeholder: false
   },

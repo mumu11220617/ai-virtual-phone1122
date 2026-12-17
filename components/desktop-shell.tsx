@@ -20,6 +20,7 @@ import {
   LazyWeddingApp as WeddingApp,
   LazyLifeRecordApp as LifeRecordApp,
   LazyXiaohongshuApp as XiaohongshuApp,
+  LazyXhsFreeRoamApp,
   LazyShoppingApp as ShoppingApp,
   LazyDwellingApp as DwellingApp,
   LazyCheckPhoneApp as CheckPhoneApp,
@@ -4467,6 +4468,10 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#121110;color:rgb
 
     if (activeApp === "life_record") {
       return <LifeRecordApp onClose={() => setActiveApp(null)} />;
+    }
+
+    if (activeApp === "xhs_free_roam") {
+      return <LazyXhsFreeRoamApp onClose={() => setActiveApp(null)} onNotice={setNotice} />;
     }
 
     if (activeApp === "cocreate") {

@@ -483,3 +483,10 @@
     display: none;
   }
 }
+
+
+/* 自由活动 App 动效（对齐糯米机 animate-fade-in / animate-slide-up） */
+@keyframes xfrFadeIn { from { opacity: 0; } to { opacity: 1; } }
+@keyframes xfrSlideUp { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: translateY(0); } }
+.animate-fade-in { animation: xfrFadeIn .3s ease-out both; }
+.animate-slide-up { animation: xfrSlideUp .3s ease-out both; }

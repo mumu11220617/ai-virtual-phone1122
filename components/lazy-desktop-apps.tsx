@@ -77,6 +77,10 @@ export const LazyXiaohongshuApp = dynamic(
   () => import("@/components/xiaohongshu/xiaohongshu-app").then((m) => m.XiaohongshuApp),
   { ssr: false, loading: noPlaceholder }
 );
+export const LazyXhsFreeRoamApp = dynamic(
+  () => import("@/components/xiaohongshu/xhs-free-roam-app").then((m) => m.XhsFreeRoamApp),
+  { ssr: false, loading: noPlaceholder }
+);
 export const LazyShoppingApp = dynamic(
   () => import("@/components/shopping/shopping-app").then((m) => m.ShoppingApp),
   { ssr: false, loading: noPlaceholder }
