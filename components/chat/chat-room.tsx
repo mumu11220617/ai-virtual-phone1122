@@ -61,7 +61,7 @@ import { findPlayableMatch, getNeteaseLyrics, getNeteaseSongDetail } from "@/lib
 import { approveMemoryWriteRequest } from "@/lib/tool-executor";
 import type { MemoryWriteRequest, ToolResult } from "@/lib/tool-executor";
 import { formatChatUiTime } from "@/lib/chat-time";
-import { parseActionTags, dispatchActions } from "@/lib/action-parser";
+import { parseActionTags, dispatchActions, type ActionTag } from "@/lib/action-parser";
 import { kvGet, kvSet, kvRemove } from "@/lib/kv-db";
 import { creditWalletBalance, payWithWalletBalance } from "@/lib/wallet-storage";
 import { loadDeliveredShoppingGifts, type ShoppingGiftCandidate } from "@/lib/shopping-gift-utils";
@@ -292,6 +292,9 @@ function stripWeddingActionTagText(text: string): string {
         // 生活记录代记指令（[[LIFE:...]]）：与婚嫁指令一样不进正文显示/流式预览
         .replace(/\[\[LIFE:[^\]]*\]\]/g, "")
         .replace(/\[\[LIFE:[^\]]*$/g, "")
+        // 线下转账指令（[[ACTION:TRANSFER | 金额 | 留言]]）
+        .replace(/\[\[\s*ACTION\s*[:：]\s*TRANSFER\s*\|[\s\S]*?\]\]/gi, "")
+        .replace(/\[\[\s*ACTION\s*[:：]\s*TRANSFER\b[\s\S]*$/i, "")
         .trim();
 }
 
@@ -2787,20 +2790,45 @@ export function ChatRoom({ session, onBack, onDeleted }: ChatRoomProps) {
         return stripEditableToolTags(cleanText);
     };
 
-    // 线下模式同样支持 [[ACTION:WEDDING | ...]]：派发后把标签从正文剥掉
+    // 线下模式同样支持 [[ACTION:WEDDING | ...]] / [[LIFE:...]] / [[ACTION:TRANSFER | 金额 | 留言]]：
+    // 派发后把标签从正文剥掉；TRANSFER 在线上聊天落成一张转账卡（可在线上收款）。
     const handleOfflineWeddingActions = (rawText: string): string => {
         const { cleanText, actions } = parseActionTags(rawText);
-        if (actions.length > 0) {
-            dispatchActions(actions, {
+        const transferActions: ActionTag[] = [];
+        const otherActions: ActionTag[] = [];
+        for (const action of actions) {
+            if (action.type === "TRANSFER") transferActions.push(action);
+            else otherActions.push(action);
+        }
+        if (otherActions.length > 0) {
+            dispatchActions(otherActions, {
                 characterId: session.contactId,
                 sessionId: session.id,
                 sourceEngine: "chat",
             }).catch(err => console.warn("[ChatRoom] 线下婚嫁指令派发失败:", err));
         }
+        for (const action of transferActions) {
+            const parts = action.content.split(/[|｜]/).map(part => part.trim());
+            const amount = Number(parts[0]);
+            if (!Number.isFinite(amount) || amount <= 0) continue;
+            const label = parts.slice(1).join(" ").trim() || "转账";
+            const charName = character?.name || "对方";
+            const msg = pushChatMessage({
+                sessionId: session.id,
+                role: "assistant",
+                content: "",
+                mediaType: "transfer",
+                mediaData: { amount, label, status: "pending" },
+                senderName: charName,
+            });
+            setMessages(prev => [...prev, msg]);
+            showChatToast(`线上收到 ${charName} 的转账 ¥${amount}`);
+        }
         const visibleText = cleanText.trim();
         if (visibleText) return visibleText;
         if (actions.some(action => action.type === "LIFE")) return "（已记到生活记录）";
         if (actions.some(action => action.type === "WEDDING")) return "（已更新婚姻档案）";
+        if (actions.some(action => action.type === "TRANSFER")) return "（已在线上给你转账）";
         return "（已更新）";
     };
 

@@ -196,6 +196,41 @@ function collectWeddingActions(text: string): {
     return { actions, ranges };
 }
 
+const TRANSFER_ACTION_RE = /\[\[\s*ACTION\s*[:：]\s*TRANSFER\s*\|([\s\S]*?)\]\]/gi;
+
+/** 收集 [[ACTION:TRANSFER | 金额 | 留言]] 指令块（线下给线上转账用，含未闭合兜底）。 */
+function collectTransferActions(text: string): {
+    actions: ActionTag[];
+    ranges: Array<{ start: number; end: number }>;
+} {
+    const actions: ActionTag[] = [];
+    const ranges: Array<{ start: number; end: number }> = [];
+    TRANSFER_ACTION_RE.lastIndex = 0;
+    let match: RegExpExecArray | null;
+    while ((match = TRANSFER_ACTION_RE.exec(text)) !== null) {
+        const content = match[1].trim();
+        if (!content) continue;
+        actions.push({ type: "TRANSFER", content, rawText: match[0] });
+        ranges.push({ start: match.index, end: match.index + match[0].length });
+    }
+    if (actions.length === 0) {
+        const openRe = /\[\[\s*ACTION\s*[:：]\s*TRANSFER\s*\|/i;
+        const open = openRe.exec(text);
+        if (open && open.index !== undefined) {
+            const content = text
+                .slice(open.index)
+                .replace(openRe, "")
+                .replace(/\]\]\s*$/, "")
+                .trim();
+            if (content) {
+                actions.push({ type: "TRANSFER", content, rawText: text.slice(open.index) });
+                ranges.push({ start: open.index, end: text.length });
+            }
+        }
+    }
+    return { actions, ranges };
+}
+
 export function parseActionTags(text: string): {
     cleanText: string;
     actions: ActionTag[];
@@ -203,7 +238,8 @@ export function parseActionTags(text: string): {
     const normalized = normalizeActionQuotes(text);
     const wedding = collectWeddingActions(normalized);
     const life = collectLifeActions(normalized);
-    const specialRanges = [...wedding.ranges, ...life.ranges];
+    const transfer = collectTransferActions(normalized);
+    const specialRanges = [...wedding.ranges, ...life.ranges, ...transfer.ranges];
 
     const cleanedForRegular = specialRanges.length > 0
         ? removeActionRanges(normalized, specialRanges)
@@ -227,7 +263,7 @@ export function parseActionTags(text: string): {
 
     return {
         cleanText,
-        actions: [...wedding.actions, ...life.actions, ...regular.actions],
+        actions: [...wedding.actions, ...life.actions, ...transfer.actions, ...regular.actions],
     };
 }
 
@@ -318,6 +354,10 @@ export async function dispatchActions(
                         characterName: char?.name || "角色",
                         userName,
                     });
+                    break;
+                }
+                case "TRANSFER": {
+                    // 线下转账指令由 chat-room 在离线回复处理时本地落成线上转账卡（需要同步当前消息列表），这里不重复处理
                     break;
                 }
                 case "LIFE": {

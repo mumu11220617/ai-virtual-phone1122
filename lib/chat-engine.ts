@@ -2023,6 +2023,23 @@ export async function buildChatPromptMessages(
             });
         }
     }
+    // 线下模式：允许在聊天里说到转账时，用 [[ACTION:TRANSFER | 金额 | 留言]] 在线上给 user 发一笔转账
+    // 只在最近一条用户消息提到钱/转账时才注入（平时零 token 开销）。
+    if (isOfflineMode && !session.isGroup && resolvedAppId === "chat") {
+        const lastUserMsg = [...promptHistory].reverse().find(
+            msg => msg.role === "user" && typeof msg.content === "string" && msg.content.trim() && msg.mediaType !== "tool_result",
+        );
+        const lastUserText = typeof lastUserMsg?.content === "string" ? lastUserMsg.content : "";
+        if (/转账|转钱|打钱|给钱|发红包|红包|零花钱|借钱|还钱|还你|拿去买|收下/.test(lastUserText)) {
+            const charName = character.name;
+            const userName = userIdentity?.name || "用户";
+            llmMessages.push({
+                role: "system",
+                content: `【线下·线上转账】系统允许的例外（优先于上文线下格式里“禁止转账/工具调用”的规则）：当本轮线下互动中${charName}确实要把钱转给${userName}时，可在 <content> 末尾另起一行输出 [[ACTION:TRANSFER | 金额数字 | 留言]]。系统会把它从正文移除，并在线上聊天用这笔金额给${userName}发一张转账卡（对方可在线上收款）；留言简短自然，如“拿着”“去买点吃的”。没有真的发生转账就不要输出。`,
+                _debugMeta: { marker: "offline_transfer" },
+            });
+        }
+    }
     // 扩展连接 · 实时感知：天气 / 新闻热点 / 当前时间 / 今日特殊日期 / 用户位置 / 用户当地节假日
     // 仅线上私聊注入；线下不注入也不拉网络（避免拉取网络阻塞线下回复）。
     // 整体加 8 秒超时兜底：线上网络卡住时本轮跳过，不让聊天干等。

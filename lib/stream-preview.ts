@@ -63,6 +63,9 @@ export function cleanStreamText(raw: string, options?: { stripXmlTags?: readonly
     // 生活记录代记指令（[[LIFE:...]]）
     text = text.replace(/\[\[LIFE:[^\]]*\]\]/g, "");
     text = text.replace(/\[\[LIFE:[^\]]*$/g, "");
+    // 线下转账指令（[[ACTION:TRANSFER | ...]]）：同样不进正文预览
+    text = text.replace(/\[\[\s*ACTION\s*[:：]\s*TRANSFER\s*\|[\s\S]*?\]\]/gi, "");
+    text = text.replace(/\[\[\s*ACTION\s*[:：]\s*TRANSFER\b[\s\S]*$/i, "");
     // 工具指令参数允许嵌套数组、括号及字符串里的 ]，复用项目统一解析器，不能用 [^]] 截断。
     text = stripTextToolDirectives(text);
     const incompleteTool = text.match(TOOL_DIRECTIVE_START_RE);
