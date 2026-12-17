@@ -1,6 +1,8 @@
 package app.floatphone.apk;
 
+import android.Manifest;
 import android.annotation.SuppressLint;
+import android.content.pm.PackageManager;
 import android.app.Activity;
 import android.content.Intent;
 import android.graphics.Bitmap;
@@ -14,6 +16,7 @@ import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
+import android.webkit.GeolocationPermissions;
 import android.webkit.PermissionRequest;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -56,6 +59,9 @@ public class MainActivity extends Activity {
     private HealthConnectBridge healthBridge;
     private String pendingHealthPermissionCallback;
     private static final int REQ_HEALTH_PERM = 7002;
+    private String pendingGeoOrigin;
+    private GeolocationPermissions.Callback pendingGeoCallback;
+    private static final int REQ_GEO_PERM = 7003;
 
     @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
     @Override
@@ -168,6 +174,23 @@ public class MainActivity extends Activity {
             public void onPermissionRequest(final PermissionRequest request) {
                 // 语音/录音类功能需要在 WebView 层放行
                 request.grant(request.getResources());
+            }
+
+            @Override
+            public void onGeolocationPermissionsShowPrompt(String origin, GeolocationPermissions.Callback callback) {
+                // 实时感知「真实定位」：WebView 的 navigator.geolocation 需要先在这里放行
+                boolean granted = checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                        || checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+                if (granted) {
+                    callback.invoke(origin, true, false);
+                    return;
+                }
+                pendingGeoOrigin = origin;
+                pendingGeoCallback = callback;
+                requestPermissions(new String[]{
+                        Manifest.permission.ACCESS_FINE_LOCATION,
+                        Manifest.permission.ACCESS_COARSE_LOCATION
+                }, REQ_GEO_PERM);
             }
 
             @Override
@@ -445,6 +468,15 @@ public class MainActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQ_GEO_PERM && pendingGeoCallback != null) {
+            boolean granted = false;
+            for (int result : grantResults) {
+                if (result == PackageManager.PERMISSION_GRANTED) { granted = true; break; }
+            }
+            pendingGeoCallback.invoke(pendingGeoOrigin, granted, false);
+            pendingGeoOrigin = null;
+            pendingGeoCallback = null;
+        }
         if (requestCode == REQ_HEALTH_PERM && pendingHealthPermissionCallback != null) {
             String callbackId = pendingHealthPermissionCallback;
             pendingHealthPermissionCallback = null;
