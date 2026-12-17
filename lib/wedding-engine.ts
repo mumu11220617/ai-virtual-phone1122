@@ -9,7 +9,6 @@ import { saveMemoryEntry } from "./memory-storage";
 import {
     deleteWeddingRecord,
     dispatchWeddingUpdated,
-    findActiveWeddingRecord,
     loadWeddingRecord,
     loadWeddingRecords,
     saveWeddingRecord,
@@ -275,8 +274,6 @@ export async function executeWeddingCommand(
     if (action === "开始议亲") {
         const existing = loadWeddingRecord(ctx.characterId);
         if (isBlockedActive(existing)) return false;
-        const otherActive = findActiveWeddingRecord(ctx.characterId);
-        if (otherActive) return false;
 
         const now = Date.now();
         const past = [...(existing?.pastMarriages ?? [])];

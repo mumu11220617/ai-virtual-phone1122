@@ -13,7 +13,7 @@ import {
     formatWeddingItems,
     todayIso,
 } from "./wedding-engine";
-import { findActiveWeddingRecord, loadWeddingRecord } from "./wedding-storage";
+import { loadWeddingRecord } from "./wedding-storage";
 import { parseIsoDate } from "./calendar-utils";
 
 const EMPLOYER_HINT = "民国聘礼参考（给模型的“阵容”，按人设家境和商量结果填，别堆砌太满）：聘金、金镯金钗戒指等首饰、绸缎衣料、龙凤喜帖、喜饼喜糖、茶叶酒水、干果海味、牲礼、抬盒若干抬。";
@@ -31,13 +31,6 @@ export function buildWeddingPromptForChat(params: {
 
     if (!record) {
         if (!WEDDING_KEYWORD_RE.test(params.lastUserMessage || "")) return "";
-        const otherActive = findActiveWeddingRecord(params.characterId);
-        if (otherActive) {
-            return [
-                "【婚姻档案 · 囍临门婚庆公司】（系统提示，仅你可见；user 看不到这段）",
-                `系统显示 user 目前已有一段进行中的婚姻档案（配偶：${otherActive.charName}）。按规则 user 同时只能有一段进行中的婚姻，你不能开始新的议亲，也不要输出 [[ACTION:WEDDING | 开始议亲]]。`,
-            ].join("\n");
-        }
         return [
             "【婚姻档案 · 囍临门婚庆公司】（系统提示，仅你可见；user 看不到这段）",
             "user 刚才的话提到了婚嫁相关的话题。如果 ta 是在探口风、暗示或明示可以议婚，你可以主动接住，并在回复末尾输出 [[ACTION:WEDDING | 开始议亲]] 开启你们俩的婚档。",
