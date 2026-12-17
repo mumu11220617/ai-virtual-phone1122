@@ -2012,7 +2012,9 @@ export async function buildChatPromptMessages(
         if (lifeRecordPrompt) {
             llmMessages.push({
                 role: "system",
-                content: lifeRecordPrompt,
+                content: isOfflineMode
+                    ? `${lifeRecordPrompt}\n（当前是线下对话：上面的生活记录代记指令同样有效，可以在正文中直接单独一行输出 [[LIFE:...]]，系统会自动执行并把它从显示正文里移除。）`
+                    : lifeRecordPrompt,
                 _debugMeta: { marker: "life_record_state" },
             });
         }

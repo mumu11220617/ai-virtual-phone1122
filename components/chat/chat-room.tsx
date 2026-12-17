@@ -289,6 +289,9 @@ function stripWeddingActionTagText(text: string): string {
     return text
         .replace(/\[\[\s*ACTION\s*[:：]\s*WEDDING\s*\|[\s\S]*?\]\]/gi, "")
         .replace(/\[\[\s*ACTION\s*[:：]\s*WEDDING\b[\s\S]*$/i, "")
+        // 生活记录代记指令（[[LIFE:...]]）：与婚嫁指令一样不进正文显示/流式预览
+        .replace(/\[\[LIFE:[^\]]*\]\]/g, "")
+        .replace(/\[\[LIFE:[^\]]*$/g, "")
         .trim();
 }
 
@@ -949,6 +952,7 @@ const OfflineTextInputBar = memo(forwardRef<OfflineTextInputHandle, {
     showEmojiPanel: boolean;
     enterToSendEnabled: boolean;
     onToggleOfflineMode: () => void;
+    onOpenOnlineFloat: () => void;
     onCloseEmojiPanel: () => void;
     onToggleEmojiPanel: () => void;
     onSendText: (text: string) => boolean;
@@ -959,6 +963,7 @@ const OfflineTextInputBar = memo(forwardRef<OfflineTextInputHandle, {
     showEmojiPanel,
     enterToSendEnabled,
     onToggleOfflineMode,
+    onOpenOnlineFloat,
     onCloseEmojiPanel,
     onToggleEmojiPanel,
     onSendText,
@@ -1055,6 +1060,21 @@ const OfflineTextInputBar = memo(forwardRef<OfflineTextInputHandle, {
             <div className="chat-input-actions">
                 <button
                     type="button"
+                    onClick={onOpenOnlineFloat}
+                    className="ui-bare-btn text-[var(--c-text)] chat-online-float-open-btn"
+                    aria-label="悬浮线上窗口"
+                    title="悬浮线上窗口（临时用一下线上）"
+                >
+                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <rect x="3" y="4" width="18" height="13" rx="2.5" />
+                        <path d="M8 21h8" />
+                        <path d="M12 17v4" />
+                        <path d="M8 9h8" />
+                        <path d="M8 12.5h5" />
+                    </svg>
+                </button>
+                <button
+                    type="button"
                     onClick={onToggleOfflineMode}
                     disabled={isOfflineGenerating}
                     className="ui-bare-btn text-[var(--c-text)]"
@@ -1113,6 +1133,9 @@ export function ChatRoom({ session, onBack, onDeleted }: ChatRoomProps) {
     });
     const [isGenerating, setIsGenerating] = useState(false);
     const [offlineMode, setOfflineMode] = useState(false);
+    const [showOnlineFloat, setShowOnlineFloat] = useState(false);
+    const [onlineFloatInput, setOnlineFloatInput] = useState("");
+    const onlineFloatBodyRef = useRef<HTMLDivElement | null>(null);
     const [theaterMode, setTheaterMode] = useState(() => kvGet(CHAT_THEATER_MODE_PREFIX + session.id) === "1");
     const [offlineTurns, setOfflineTurns] = useState<ChatOfflineTurn[]>([]);
     const [offlineVisibleCount, setOfflineVisibleCount] = useState(OFFLINE_INITIAL_LOAD);
@@ -2682,6 +2705,16 @@ export function ChatRoom({ session, onBack, onDeleted }: ChatRoomProps) {
         setChatToast(null);
     };
 
+    useEffect(() => {
+        if (!offlineMode) setShowOnlineFloat(false);
+    }, [offlineMode]);
+
+    useEffect(() => {
+        if (!showOnlineFloat) return;
+        const el = onlineFloatBodyRef.current;
+        if (el) el.scrollTop = el.scrollHeight;
+    }, [showOnlineFloat, messages.length]);
+
     const showChatToast = (text: string, duration = 2000) => {
         clearTimeout(chatToastTimer.current);
         setChatToast(text);
@@ -2694,6 +2727,16 @@ export function ChatRoom({ session, onBack, onDeleted }: ChatRoomProps) {
         clearTimeout(chatToastTimer.current);
         setChatToast(text);
     };
+
+    useEffect(() => {
+        const onLifeToast = (event: Event) => {
+            const detail = (event as CustomEvent<{ message?: string }>).detail;
+            if (detail?.message) showChatToast(detail.message);
+        };
+        window.addEventListener("life-record-toast", onLifeToast);
+        return () => window.removeEventListener("life-record-toast", onLifeToast);
+    }, []);
+
 
     const clearStuckGeneration = () => {
         const cancelledRun = cancelGenerationRun(session.id);
@@ -2754,7 +2797,11 @@ export function ChatRoom({ session, onBack, onDeleted }: ChatRoomProps) {
                 sourceEngine: "chat",
             }).catch(err => console.warn("[ChatRoom] 线下婚嫁指令派发失败:", err));
         }
-        return cleanText.trim() || "（已更新婚姻档案）";
+        const visibleText = cleanText.trim();
+        if (visibleText) return visibleText;
+        if (actions.some(action => action.type === "LIFE")) return "（已记到生活记录）";
+        if (actions.some(action => action.type === "WEDDING")) return "（已更新婚姻档案）";
+        return "（已更新）";
     };
 
     const hasKnownGroupSenderPrefix = (text: string) => {
@@ -6257,6 +6304,7 @@ export function ChatRoom({ session, onBack, onDeleted }: ChatRoomProps) {
                     showEmojiPanel={showEmojiPanel}
                     enterToSendEnabled={enterToSendEnabled}
                     onToggleOfflineMode={toggleOfflineMode}
+                    onOpenOnlineFloat={() => setShowOnlineFloat(true)}
                     onCloseEmojiPanel={() => setShowEmojiPanel(false)}
                     onToggleEmojiPanel={() => { setShowEmojiPanel(!showEmojiPanel); setShowStickerPanel(false); setShowPlusMenu(false); }}
                     onSendText={handleOfflineSend}
@@ -6414,6 +6462,81 @@ export function ChatRoom({ session, onBack, onDeleted }: ChatRoomProps) {
                                     onNotice={showChatToast}
                                 />
                             </CustomAppForegroundBoundary>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* 线下模式下的线上悬浮窗：短暂用一下线上（转账/红包/发消息），关闭即回到线下 */}
+            {offlineMode && showOnlineFloat && (
+                <div
+                    className="chat-online-float-layer"
+                    role="presentation"
+                    onClick={(e) => { if (e.target === e.currentTarget) setShowOnlineFloat(false); }}
+                >
+                    <div className="chat-online-float" role="dialog" aria-label="线上悬浮窗口">
+                        <div className="chat-online-float-header">
+                            <span className="chat-online-float-title">
+                                线上 · {session.isGroup ? (session.groupName || "群聊") : (session.alias || character?.name || "对方")}
+                            </span>
+                            <span className="chat-online-float-hint">临时用一下，关闭回到线下</span>
+                            <button
+                                type="button"
+                                className="chat-online-float-close"
+                                onClick={() => setShowOnlineFloat(false)}
+                                aria-label="关闭线上悬浮窗口"
+                            >
+                                <X size={16} strokeWidth={2} />
+                            </button>
+                        </div>
+                        <div ref={onlineFloatBodyRef} className="chat-online-float-body">
+                            {projectedMessages.length === 0 ? (
+                                <div className="chat-online-float-empty">还没有线上消息</div>
+                            ) : projectedMessages.slice(-60).map(msg => (
+                                <div key={msg.id} className={`chat-online-float-row ${msg.role === "user" ? "is-user" : "is-other"}`}>
+                                    {uiRole(msg) === "system" ? (
+                                        <div className="chat-online-float-sys">{msg.content}</div>
+                                    ) : (
+                                        <div className={`chat-online-float-bubble chat-bubble-role-${msg.role}`}>
+                                            <MessageBubble
+                                                msg={msg as ChatMessage}
+                                                displayContent={msg.displayProjected ? undefined : renderDisplayText(msg.content, msg.role === "user" ? 1 : 2, false)}
+                                                charName={character?.name}
+                                                userName={userIdentity?.name || "你"}
+                                                characterId={msg.senderCharacterId || session.contactId}
+                                                onShowDetail={setMediaDetailMsg}
+                                                onUpdate={(updated) => setMessages(prev => prev.map(m => m.id === updated.id ? updated : m))}
+                                                defaultTranslationExpanded={session.collapseBilingualTranslation !== false ? false : true}
+                                            />
+                                        </div>
+                                    )}
+                                </div>
+                            ))}
+                        </div>
+                        <div className="chat-online-float-input">
+                            <div className="chat-online-float-quick">
+                                <button type="button" onClick={() => setRichModal("transfer")}>转账</button>
+                                <button type="button" onClick={() => setRichModal("red_packet")}>红包</button>
+                                <button type="button" onClick={() => setRichModal("photo")}>图片</button>
+                            </div>
+                            <div className="chat-online-float-compose">
+                                <textarea
+                                    value={onlineFloatInput}
+                                    onChange={e => setOnlineFloatInput(e.target.value)}
+                                    rows={1}
+                                    placeholder="给 TA 发条线上消息…"
+                                />
+                                <button
+                                    type="button"
+                                    disabled={!onlineFloatInput.trim() || isGenerating}
+                                    onClick={() => {
+                                        const text = onlineFloatInput.trim();
+                                        if (!text) return;
+                                        if (!handleSendText(text)) return;
+                                        setOnlineFloatInput("");
+                                    }}
+                                >发送</button>
+                            </div>
                         </div>
                     </div>
                 </div>
