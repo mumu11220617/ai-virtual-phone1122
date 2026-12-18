@@ -408,6 +408,150 @@ public class MainActivity extends Activity {
     // ── 保存到相册/下载：WebView 里 a[download]+blob: 不会启动下载，必须走原生桥 ──
 
     private class SaveJs {
+        // 分块写盘会话：大文件（备份 368MB 这种）整块 base64 字符串会把 WebView 内存撑爆直接闪退，
+        // 改成一文件一个会话，JS 每次只传 ~1MB 的 base64 片段过来流式写。
+        private final java.util.HashMap<String, WriteSession> writes = new java.util.HashMap<>();
+        private int writeSeq = 0;
+
+        private class WriteSession {
+            OutputStream os;
+            File file;
+            Uri uri;
+            String mime;
+            String path;
+        }
+
+        @android.webkit.JavascriptInterface
+        public String beginFile(String filename, String mime) {
+            try {
+                String safeName = sanitizeFilename(filename);
+                String safeMime = (mime == null || mime.trim().isEmpty()) ? "application/octet-stream" : mime.trim();
+                WriteSession session = new WriteSession();
+                session.mime = safeMime;
+
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+                        && (safeMime.startsWith("image/") || safeMime.startsWith("video/"))) {
+                    // 图片/视频 → MediaStore（相册可见）
+                    boolean isVideo = safeMime.startsWith("video/");
+                    Uri collection = isVideo ? MediaStore.Video.Media.EXTERNAL_CONTENT_URI : MediaStore.Images.Media.EXTERNAL_CONTENT_URI;
+                    String bucket = (isVideo ? Environment.DIRECTORY_MOVIES : Environment.DIRECTORY_PICTURES)
+                            + "/AA慕容专属/float专属下载";
+                    ContentValues values = new ContentValues();
+                    values.put(MediaStore.MediaColumns.DISPLAY_NAME, safeName);
+                    values.put(MediaStore.MediaColumns.MIME_TYPE, safeMime);
+                    values.put(MediaStore.MediaColumns.RELATIVE_PATH, bucket);
+                    values.put(MediaStore.MediaColumns.IS_PENDING, 1);
+                    android.content.ContentResolver resolver = getContentResolver();
+                    Uri item = resolver.insert(collection, values);
+                    if (item == null) return "ERR:MediaStore";
+                    OutputStream os = resolver.openOutputStream(item);
+                    if (os == null) {
+                        try { resolver.delete(item, null, null); } catch (Throwable ignored) { }
+                        return "ERR:openOutputStream";
+                    }
+                    session.uri = item;
+                    session.os = os;
+                    session.path = Environment.getExternalStorageDirectory().getAbsolutePath() + "/" + bucket + "/" + safeName;
+                } else {
+                    // 其他文件 → 用户指定文件夹 /sdcard/AA慕容专属/float专属下载（需要「所有文件访问」权限）
+                    boolean canWrite;
+                    if (Build.VERSION.SDK_INT >= 30) {
+                        canWrite = Environment.isExternalStorageManager();
+                    } else {
+                        canWrite = checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED;
+                    }
+                    if (!canWrite) {
+                        requestSavePermissionAsync();
+                        return "ERR:permission";
+                    }
+                    File dir = new File(Environment.getExternalStorageDirectory(), "AA慕容专属/float专属下载");
+                    if (!dir.exists()) dir.mkdirs();
+                    File out = uniqueFile(dir, safeName);
+                    session.file = out;
+                    session.os = new FileOutputStream(out);
+                    session.path = out.getAbsolutePath();
+                }
+
+                String token;
+                synchronized (writes) {
+                    token = "w" + (++writeSeq) + "_" + System.currentTimeMillis();
+                    writes.put(token, session);
+                }
+                return "OK:" + token;
+            } catch (Throwable t) {
+                return "ERR:" + (t.getMessage() == null ? t.toString() : t.getMessage());
+            }
+        }
+
+        @android.webkit.JavascriptInterface
+        public String writeChunk(String token, String base64) {
+            WriteSession session;
+            synchronized (writes) { session = writes.get(token); }
+            if (session == null) return "ERR:no_session";
+            try {
+                byte[] data = Base64.decode(base64 == null ? "" : base64, Base64.DEFAULT);
+                if (data.length > 0) session.os.write(data);
+                return "OK";
+            } catch (Throwable t) {
+                return "ERR:" + (t.getMessage() == null ? t.toString() : t.getMessage());
+            }
+        }
+
+        @android.webkit.JavascriptInterface
+        public String endFile(String token) {
+            WriteSession session;
+            synchronized (writes) { session = writes.remove(token); }
+            if (session == null) return "ERR:no_session";
+            try {
+                try { session.os.flush(); } catch (Throwable ignored) { }
+                session.os.close();
+                if (session.uri != null) {
+                    ContentValues done = new ContentValues();
+                    done.put(MediaStore.MediaColumns.IS_PENDING, 0);
+                    getContentResolver().update(session.uri, done, null, null);
+                } else if (session.file != null && (session.mime.startsWith("image/") || session.mime.startsWith("video/"))) {
+                    sendBroadcast(new Intent(Intent.ACTION_MEDIA_SCANNER_SCAN_FILE, Uri.fromFile(session.file)));
+                }
+                return "OK:" + session.path;
+            } catch (Throwable t) {
+                return "ERR:" + (t.getMessage() == null ? t.toString() : t.getMessage());
+            }
+        }
+
+        @android.webkit.JavascriptInterface
+        public void abortFile(String token) {
+            WriteSession session;
+            synchronized (writes) { session = writes.remove(token); }
+            if (session == null) return;
+            try { session.os.close(); } catch (Throwable ignored) { }
+            try {
+                if (session.uri != null) getContentResolver().delete(session.uri, null, null);
+                else if (session.file != null && session.file.exists()) session.file.delete();
+            } catch (Throwable ignored) { }
+        }
+
+        /** 没权限时拉起「所有文件访问」授权页（从后台线程切回主线程） */
+        private void requestSavePermissionAsync() {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        if (Build.VERSION.SDK_INT >= 30) {
+                            Intent i = new Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION);
+                            i.setData(Uri.parse("package:" + getPackageName()));
+                            startActivity(i);
+                        } else {
+                            requestPermissions(new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE}, REQ_SAVE_PERM);
+                        }
+                    } catch (Throwable t) {
+                        try {
+                            startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
+                        } catch (Throwable ignored) { }
+                    }
+                }
+            });
+        }
+
         @android.webkit.JavascriptInterface
         public String saveBase64(String filename, String mime, String base64) {
             try {
