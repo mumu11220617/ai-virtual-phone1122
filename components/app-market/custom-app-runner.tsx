@@ -14,6 +14,7 @@ import { CustomAppFailurePanel, type CustomAppFailureDetail } from "@/components
 import { permissionLabelWithContext } from "@/lib/custom-app-permission-labels";
 import { registerCustomAppToolExecutor, type CustomAppToolExecutorPayload } from "@/lib/custom-app-tool-runtime";
 import { updateInstalledCustomAppFromMarket } from "@/lib/custom-app-market-update";
+import { downloadFile } from "@/lib/download-utils";
 import { loadCharacters } from "@/lib/character-storage";
 import { hydrateKvDb } from "@/lib/kv-db";
 import { ensureSettingsStorageHydrated } from "@/lib/settings-storage";
@@ -115,6 +116,22 @@ const CUSTOM_APP_BACKGROUND_RUNNER_TIMEOUT_MS = 5 * 60_000;
 
 function normalizeAssetRef(value: string): string {
   return value.replace(/\\/g, "/").replace(/^\.?\//, "").replace(/^\/+/, "");
+}
+
+// 宿主把 iframe 里读出来的 dataURL 重新拼回 Blob，再交给 downloadFile 落盘
+// （APK 走 AndroidSaver 原生桥，浏览器走 a[download]）。
+function dataUrlToBlobForSave(dataUrl: string): Blob {
+  const match = /^data:([^;,]+)?(?:;charset=[^;,]+)?;base64,(.*)$/i.exec(dataUrl);
+  if (!match) {
+    const plain = /^data:([^;,]+)?,(.*)$/i.exec(dataUrl);
+    if (!plain) throw new Error("dataUrl 格式不合法。");
+    return new Blob([decodeURIComponent(plain[2])], { type: plain[1] || "application/octet-stream" });
+  }
+  const mimeType = match[1] || "application/octet-stream";
+  const binary = atob(match[2]);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+  return new Blob([bytes], { type: mimeType });
 }
 
 function rewriteAssetRefs(html: string, app: InstalledCustomApp): string {
@@ -341,6 +358,64 @@ html, body { min-height: 100%; }
     }
     return true;
   }
+  // ── 下载落盘 ──
+  // 沙盒 iframe 里的 a[download] + blob: 在 WebView 里不会真的写文件（Android 壳没有
+  // DownloadListener），用户点了「下载」什么都不会发生。这里拦下这类点击，把 blob 读成
+  // dataURL 交给宿主 file.save，由宿主走原生保存桥（APK → AA慕容专属/float专属下载）。
+  function isDownloadAnchor(el){
+    if (!el || el.nodeType !== 1 || !el.tagName) return false;
+    if (String(el.tagName).toUpperCase() !== 'A') return false;
+    if (typeof el.hasAttribute !== 'function' || !el.hasAttribute('download')) return false;
+    var href = String(el.getAttribute('href') || '');
+    return href.slice(0, 5) === 'blob:' || href.slice(0, 5) === 'data:';
+  }
+  function handleDownloadAnchor(anchor){
+    var href = String(anchor.href || anchor.getAttribute('href') || '');
+    if (href.slice(0, 5) !== 'blob:' && href.slice(0, 5) !== 'data:') return false;
+    var requestedName = String(anchor.getAttribute('download') || '').trim();
+    fetch(href).then(function(res){ return res.blob(); }).then(function(blob){
+      return new Promise(function(resolve, reject){
+        var reader = new FileReader();
+        reader.onload = function(){ resolve({ dataUrl: String(reader.result || ''), blob: blob }); };
+        reader.onerror = function(){ reject(new Error('读取文件失败')); };
+        reader.readAsDataURL(blob);
+      });
+    }).then(function(item){
+      var mime = (item.blob && item.blob.type) || 'application/octet-stream';
+      var name = (requestedName && requestedName !== 'true' && requestedName !== 'download') ? requestedName : '';
+      if (!name) {
+        var tail = mime.indexOf('/') > 0 ? mime.slice(mime.indexOf('/') + 1) : 'bin';
+        name = 'float-' + Date.now() + '.' + (tail.replace(/[^a-zA-Z0-9]/g, '') || 'bin').slice(0, 8);
+      }
+      return request('file.save', { dataUrl: item.dataUrl, filename: name, mime: mime });
+    }).catch(function(err){
+      var message = '保存失败：' + String((err && err.message) || err).slice(0, 120);
+      if (api && api.ui && typeof api.ui.toast === 'function') {
+        api.ui.toast(message).catch(function(){});
+      }
+    });
+    return true;
+  }
+  document.addEventListener('click', function(event){
+    var el = event.target;
+    while (el && el.nodeType === 1) {
+      if (isDownloadAnchor(el)) {
+        if (handleDownloadAnchor(el)) event.preventDefault();
+        return;
+      }
+      el = el.parentNode;
+    }
+  }, true);
+  (function(){
+    var proto = window.HTMLAnchorElement && HTMLAnchorElement.prototype;
+    if (!proto || typeof proto.click !== 'function') return;
+    var nativeClick = proto.click;
+    proto.click = function(){
+      if (isDownloadAnchor(this) && handleDownloadAnchor(this)) return;
+      return nativeClick.apply(this, arguments);
+    };
+  })();
+
   var api = {
     on: onEvent,
     off: offEvent,
@@ -411,6 +486,9 @@ html, body { min-height: 100%; }
       get: function(payload){ return request('media.get', payload || {}); },
       revoke: function(payload){ return request('media.revoke', payload || {}); },
       delete: function(payload){ return request('media.delete', payload || {}); }
+    },
+    file: {
+      save: function(payload){ return request('file.save', payload || {}); }
     },
     geo: {
       get: function(payload){ return request('geo.get', payload || {}); },
@@ -1086,6 +1164,7 @@ export function CustomAppRunner({
           calendar: ["read", "list", "write", "create", "update", "delete", "replaceWeek"],
           world: ["read", "list", "get", "write", "create", "update", "delete", "activate"],
           media: ["pick", "save", "put", "get", "revoke", "delete"],
+          file: ["save"],
           characters: ["list", "get", "readState", "writeState", "readRelations"],
           chat: ["getCurrentSession", "readHistory", "sendMessage", "sendCard", "updateCard", "writeHistory", "requestReply", "openConversation", "setContactState"],
           memory: ["readCore", "readLongTerm", "readShortTerm", "search", "add", "addTimeline", "deleteTimeline", "removeTimeline", "suggest"],
@@ -1560,6 +1639,21 @@ export function CustomAppRunner({
     if (action === "media.save") {
       requirePermission("media.save");
       return saveCustomAppMedia(record);
+    }
+
+    // 自定义 App 把文件真正落到设备上（APK → AA慕容专属/float专属下载）。
+    // 不额外要权限：App 只是把自己已经拿到的 blob 交给用户点过“下载”的保存动作。
+    if (action === "file.save") {
+      const dataUrl = String(record.dataUrl ?? "").trim();
+      if (!dataUrl.startsWith("data:")) throw new Error("file.save 需要 dataUrl。");
+      const blob = dataUrlToBlobForSave(dataUrl);
+      const requested = String(record.filename ?? "").trim();
+      const extension = (blob.type.split("/")[1] || "bin").replace(/[^a-zA-Z0-9]/g, "").slice(0, 8) || "bin";
+      const filename = requested || `float-${Date.now()}.${extension}`;
+      const savedPath = await downloadFile(blob, filename);
+      if (savedPath) onNotice?.(`已保存到 ${savedPath}`);
+      else onNotice?.(`已保存 ${filename}`);
+      return { ok: true, path: savedPath || "", filename };
     }
 
     // 定位：沙盒 iframe 是不透明源拿不到 navigator.geolocation 权限，由宿主页面代理

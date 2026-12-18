@@ -30,7 +30,7 @@ const guide = read(GUIDE);
 const NAMESPACES = new Set([
   "app", "db", "ai", "user", "network", "tools", "events", "chat",
   "characters", "ui", "notifications", "tasks", "wallet", "memory",
-  "voice", "calendar", "world", "media", "geo", "room", "cloud", "bridge",
+  "voice", "calendar", "world", "media", "file", "geo", "room", "cloud", "bridge",
 ]);
 
 // ---------- 1. SDK 外壳：方法 -> 它发送的 action ----------

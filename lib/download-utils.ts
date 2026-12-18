@@ -39,7 +39,7 @@ function blobToBase64Payload(blob: Blob): Promise<string> {
     });
 }
 
-export async function downloadFile(blob: Blob, filename: string, options: DownloadFileOptions = {}): Promise<void> {
+export async function downloadFile(blob: Blob, filename: string, options: DownloadFileOptions = {}): Promise<string> {
     const url = URL.createObjectURL(blob);
     const androidBridge = getAndroidSaverBridge();
     if (androidBridge) {
@@ -49,7 +49,8 @@ export async function downloadFile(blob: Blob, filename: string, options: Downlo
             const text = typeof result === "string" ? result : "";
             if (text.startsWith("OK")) {
                 URL.revokeObjectURL(url);
-                return;
+                // 返回真正落盘的位置（APK 原生桥会回 OK:/完整路径），调用方可以把它提示给用户
+                return text.replace(/^OK:?/, "");
             }
             URL.revokeObjectURL(url);
             if (text === "ERR:permission") throw new Error("需要「所有文件访问」权限：在刚弹出的设置页里给 float 打开开关，回来再保存一次");
@@ -80,12 +81,12 @@ export async function downloadFile(blob: Blob, filename: string, options: Downlo
             try {
                 await navigator.share({ files: [file] });
                 setTimeout(() => URL.revokeObjectURL(url), 1000);
-                return;
+                return "";
             } catch (err) {
                 // User explicitly dismissed the share sheet → respect it, don't force a download.
                 if (err instanceof DOMException && err.name === "AbortError") {
                     setTimeout(() => URL.revokeObjectURL(url), 1000);
-                    return;
+                    return "";
                 }
                 // Any other failure (webview without real file-share support, lost user
                 // activation, etc.) is surfaced to the caller on iOS instead of opening
@@ -98,6 +99,7 @@ export async function downloadFile(blob: Blob, filename: string, options: Downlo
 
     anchorDownload();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
+    return "";
 }
 
 export async function downloadUrl(url: string, filename: string): Promise<void> {
