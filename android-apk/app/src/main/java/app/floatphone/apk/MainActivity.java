@@ -416,53 +416,65 @@ public class MainActivity extends Activity {
                 byte[] data = Base64.decode(base64 == null ? "" : base64, Base64.DEFAULT);
                 if (data.length == 0) return "ERR:empty";
 
-                if (Build.VERSION.SDK_INT >= 29) {
-                    ContentValues values = new ContentValues();
-                    values.put(MediaStore.MediaColumns.DISPLAY_NAME, safeName);
-                    values.put(MediaStore.MediaColumns.MIME_TYPE, safeMime);
-                    Uri collection;
-                    if (safeMime.startsWith("image/")) {
-                        collection = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY);
-                        values.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/float");
-                    } else if (safeMime.startsWith("video/")) {
-                        collection = MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY);
-                        values.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/float");
-                    } else {
-                        collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY);
-                        values.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/float");
-                    }
-                    Uri uri = getContentResolver().insert(collection, values);
-                    if (uri == null) return "ERR:insert";
-                    OutputStream os = null;
-                    try {
-                        os = getContentResolver().openOutputStream(uri);
-                        os.write(data);
-                    } finally {
-                        if (os != null) try { os.close(); } catch (IOException ignored) { }
-                    }
-                    return "OK:" + uri.toString();
+                // 全部保存到用户指定的文件夹：内部存储根目录 / AA慕容专属/float专属下载
+                // （Android 11+ 需要「所有文件访问」权限；没有就先拉起授权页）
+                boolean canWrite;
+                if (Build.VERSION.SDK_INT >= 30) {
+                    canWrite = Environment.isExternalStorageManager();
+                } else {
+                    canWrite = checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED;
                 }
-
-                // Android 9 及以下：直接写公共目录（需要 WRITE_EXTERNAL_STORAGE）
-                if (checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
-                    requestPermissions(new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE}, REQ_SAVE_PERM);
+                if (!canWrite) {
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            try {
+                                if (Build.VERSION.SDK_INT >= 30) {
+                                    Intent i = new Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION);
+                                    i.setData(Uri.parse("package:" + getPackageName()));
+                                    startActivity(i);
+                                } else {
+                                    requestPermissions(new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE}, REQ_SAVE_PERM);
+                                }
+                            } catch (Throwable t) {
+                                try {
+                                    startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
+                                } catch (Throwable ignored) { }
+                            }
+                        }
+                    });
                     return "ERR:permission";
                 }
-                File dir = new File(Environment.getExternalStoragePublicDirectory(
-                        safeMime.startsWith("image/") ? Environment.DIRECTORY_PICTURES : Environment.DIRECTORY_DOWNLOADS), "float");
+                File dir = new File(Environment.getExternalStorageDirectory(), "AA慕容专属/float专属下载");
                 if (!dir.exists()) dir.mkdirs();
-                File out = new File(dir, safeName);
+                File out = uniqueFile(dir, safeName);
                 FileOutputStream fos = new FileOutputStream(out);
                 try {
                     fos.write(data);
                 } finally {
                     try { fos.close(); } catch (IOException ignored) { }
                 }
-                sendBroadcast(new Intent(Intent.ACTION_MEDIA_SCANNER_SCAN_FILE, Uri.fromFile(out)));
+                if (safeMime.startsWith("image/") || safeMime.startsWith("video/")) {
+                    sendBroadcast(new Intent(Intent.ACTION_MEDIA_SCANNER_SCAN_FILE, Uri.fromFile(out)));
+                }
                 return "OK:" + out.getAbsolutePath();
             } catch (Throwable t) {
                 return "ERR:" + (t.getMessage() == null ? t.toString() : t.getMessage());
             }
+        }
+
+        /** 同名文件已存在时自动加 (1)(2)…，不覆盖旧文件 */
+        private File uniqueFile(File dir, String name) {
+            File f = new File(dir, name);
+            if (!f.exists()) return f;
+            int dot = name.lastIndexOf('.');
+            String base = dot > 0 ? name.substring(0, dot) : name;
+            String ext = dot > 0 ? name.substring(dot) : "";
+            for (int i = 1; i < 1000; i++) {
+                File g = new File(dir, base + " (" + i + ")" + ext);
+                if (!g.exists()) return g;
+            }
+            return f;
         }
 
         private String sanitizeFilename(String filename) {

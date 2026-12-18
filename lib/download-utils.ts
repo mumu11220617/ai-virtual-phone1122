@@ -52,7 +52,7 @@ export async function downloadFile(blob: Blob, filename: string, options: Downlo
                 return;
             }
             URL.revokeObjectURL(url);
-            if (text === "ERR:permission") throw new Error("需要存储权限，请授权后再保存一次");
+            if (text === "ERR:permission") throw new Error("需要「所有文件访问」权限：在刚弹出的设置页里给 float 打开开关，回来再保存一次");
             throw new Error(text.replace(/^ERR:/, "") || "保存失败");
         } catch (err) {
             URL.revokeObjectURL(url);
