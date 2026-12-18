@@ -12,6 +12,8 @@ export type StorySession = {
   id: string;
   characterId: string;
   title?: string;
+  createdAt?: string;
+  favorite?: boolean;
   updatedAt: string;
   customCSS?: string;
   foldTags?: string;            // Comma-separated tag names to fold for this session.
@@ -64,32 +66,9 @@ function generateId(prefix: string): string {
   return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 }
 
-function parseTime(value: string | undefined): number {
-  if (!value) return 0;
-  const parsed = new Date(value).getTime();
-  return Number.isFinite(parsed) ? parsed : 0;
-}
-
-function getStorySessionActivityTime(session: StorySession): number {
-  const lastMessageTime = _messagesCache
-    .filter((message) => message.sessionId === session.id)
-    .reduce((latest, message) => Math.max(latest, parseTime(message.createdAt)), 0);
-  return Math.max(lastMessageTime, parseTime(session.updatedAt));
-}
-
-function isPreferredStorySession(candidate: StorySession, current: StorySession): boolean {
-  const candidateTime = getStorySessionActivityTime(candidate);
-  const currentTime = getStorySessionActivityTime(current);
-  if (candidateTime !== currentTime) return candidateTime > currentTime;
-  const candidateUpdated = parseTime(candidate.updatedAt);
-  const currentUpdated = parseTime(current.updatedAt);
-  if (candidateUpdated !== currentUpdated) return candidateUpdated > currentUpdated;
-  return candidate.id.localeCompare(current.id) > 0;
-}
-
 function normalizeStorySessions(sessions: StorySession[]): { items: StorySession[]; changed: boolean } {
   const normalized: StorySession[] = [];
-  const indexByCharacter = new Map<string, number>();
+  const seenIds = new Set<string>();
   let changed = false;
 
   for (const session of sessions) {
@@ -99,21 +78,22 @@ function normalizeStorySessions(sessions: StorySession[]): { items: StorySession
       changed = true;
       continue;
     }
-    const item = id === session.id && characterId === session.characterId
-      ? session
-      : { ...session, id, characterId };
-    const existingIndex = indexByCharacter.get(characterId);
-    if (existingIndex === undefined) {
-      indexByCharacter.set(characterId, normalized.length);
-      normalized.push(item);
-      if (item !== session) changed = true;
+    // 同一 id 只留一条（老版本按角色去重，现在一个角色可以有多个窗口/番外）
+    if (seenIds.has(id)) {
+      changed = true;
       continue;
     }
-
-    changed = true;
-    if (isPreferredStorySession(item, normalized[existingIndex])) {
-      normalized[existingIndex] = item;
+    seenIds.add(id);
+    let item = id === session.id && characterId === session.characterId
+      ? session
+      : { ...session, id, characterId };
+    // 老数据没有 createdAt → 用 updatedAt 补上，保证「正篇」始终排最前
+    if (!item.createdAt) {
+      item = { ...item, createdAt: item.updatedAt || new Date().toISOString() };
+      changed = true;
     }
+    normalized.push(item);
+    if (item !== session) changed = true;
   }
 
   return { items: normalized, changed };
@@ -152,24 +132,68 @@ export function loadStoryMessages(sessionId: string): StoryMessage[] {
     .sort((a, b) => (a.createdAt || "").localeCompare(b.createdAt || ""));
 }
 
+/** 该角色最早创建的那个窗口算「正篇」（老数据里一个角色只有一个窗口，就是它） */
+export function getMainStorySession(characterId: string): StorySession | undefined {
+  const list = _sessionsCache
+    .filter((session) => session.characterId === characterId)
+    .sort((a, b) => (a.createdAt || "").localeCompare(b.createdAt || "") || a.id.localeCompare(b.id));
+  return list[0];
+}
+
 export function createOrGetStorySession(characterId: string): StorySession {
   const normalized = normalizeStorySessions(_sessionsCache);
   if (normalized.changed) {
     _sessionsCache = normalized.items;
     persistStorySessionsSnapshot(normalized.items);
   }
-  const existing = _sessionsCache.find((session) => session.characterId === characterId);
+  const existing = getMainStorySession(characterId);
   if (existing) return existing;
+  return createStorySession(characterId, "正篇");
+}
 
+/** 新建一个剧情窗口（番外）：每个番外独立一套消息，互不串 */
+export function createStorySession(characterId: string, title?: string): StorySession {
+  const now = new Date().toISOString();
+  const count = _sessionsCache.filter((session) => session.characterId === characterId).length;
   const session: StorySession = {
     id: generateId("story_sess"),
     characterId,
-    updatedAt: new Date().toISOString(),
+    title: title?.trim() || (count === 0 ? "正篇" : `番外 ${count}`),
+    createdAt: now,
+    updatedAt: now,
     uiPrefs: {},
   };
   _sessionsCache.unshift(session);
   storyDb.sessions.put(session).catch(() => undefined);
   return session;
+}
+
+export function loadStorySessionsByCharacter(characterId: string): StorySession[] {
+  return loadStorySessions().filter((session) => session.characterId === characterId);
+}
+
+export function deleteStorySession(sessionId: string): void {
+  _sessionsCache = _sessionsCache.filter((session) => session.id !== sessionId);
+  storyDb.sessions.delete(sessionId).catch(() => undefined);
+  const ids = _messagesCache.filter((message) => message.sessionId === sessionId).map((message) => message.id);
+  if (ids.length > 0) {
+    _messagesCache = _messagesCache.filter((message) => message.sessionId !== sessionId);
+    storyDb.messages.bulkDelete(ids).catch(() => undefined);
+  }
+}
+
+/** 番外书架搜索：标题 / 最近一条预览 / 正文里都能搜到 */
+export function searchStorySessions(query: string): StorySession[] {
+  const keyword = query.trim().toLowerCase();
+  const sessions = loadStorySessions();
+  if (!keyword) return sessions;
+  return sessions.filter((session) => {
+    if ((session.title || "").toLowerCase().includes(keyword)) return true;
+    if ((session.lastMessagePreview || "").toLowerCase().includes(keyword)) return true;
+    return _messagesCache.some(
+      (message) => message.sessionId === session.id && (message.rawContent || "").toLowerCase().includes(keyword)
+    );
+  });
 }
 
 export function updateStorySession(sessionId: string, updates: Partial<StorySession>): StorySession | null {
@@ -262,7 +286,7 @@ export function loadStoryProjectionEntries(
   characterId: string,
   options?: { afterTimestamp?: string; userName?: string; charName?: string }
 ): StoryProjectionEntry[] {
-  const session = _sessionsCache.find((item) => item.characterId === characterId);
+  const session = getMainStorySession(characterId);
   if (!session) return [];
   const messages = loadStoryMessages(session.id);
   const projections: StoryProjectionEntry[] = [];

@@ -49,6 +49,7 @@ import {
 } from "@/lib/story-engine";
 import {
   createOrGetStorySession,
+  createStorySession,
   hydrateStoryStorage,
   loadStoryMessages,
   loadStorySessions,
@@ -294,6 +295,9 @@ export function StoryApp({ onClose }: StoryAppProps) {
   const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
   const [editingContent, setEditingContent] = useState("");
   const [cssModalOpen, setCssModalOpen] = useState(false);
+  const [libraryOpen, setLibraryOpen] = useState(false);
+  const [libraryQuery, setLibraryQuery] = useState("");
+  const [libraryFavOnly, setLibraryFavOnly] = useState(false);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const shellInnerRef = useRef<HTMLDivElement | null>(null);
   const mountedRef = useRef(true);
@@ -341,28 +345,9 @@ export function StoryApp({ onClose }: StoryAppProps) {
     };
   }, []);
 
-  useEffect(() => {
-    hydrateStoryStorage().then(() => {
-      const initialChar = loadCharacters()[0]?.id || "";
-      if (initialChar) {
-        const session = createOrGetStorySession(initialChar);
-        setActiveCharacterId(initialChar);
-        setActiveSessionId(session.id);
-        activeSessionIdRef.current = session.id; // 同步更新，堵住生成完成回调的守卫空窗
-        setVisibleMessageCount(STORY_INITIAL_LOAD);
-        setMessages(loadStoryMessages(session.id));
-        setCustomCssDraft(session.customCSS || "");
-        setFoldTagsDraft(session.foldTags ?? "think,thinking");
-        setContextExcludedTagsDraft(session.contextExcludedTags ?? "think,thinking");
-        setStorageVersion((value) => value + 1);
-      }
-      setReady(true);
-    });
-  }, []);
-
-  useEffect(() => {
-    if (!activeCharacterId) return;
-    const session = createOrGetStorySession(activeCharacterId);
+  // 切换剧情窗口（一个角色可以有很多番外窗口，各自独立一套消息）
+  const activateSession = useCallback((session: StorySession) => {
+    setActiveCharacterId(session.characterId);
     setActiveSessionId(session.id);
     activeSessionIdRef.current = session.id; // 同步更新，堵住生成完成回调的守卫空窗
     setVisibleMessageCount(STORY_INITIAL_LOAD);
@@ -371,7 +356,20 @@ export function StoryApp({ onClose }: StoryAppProps) {
     setFoldTagsDraft(session.foldTags ?? "think,thinking");
     setContextExcludedTagsDraft(session.contextExcludedTags ?? "think,thinking");
     setStorageVersion((value) => value + 1);
-  }, [activeCharacterId]);
+  }, []);
+
+  useEffect(() => {
+    hydrateStoryStorage().then(() => {
+      const initialChar = loadCharacters()[0]?.id || "";
+      if (initialChar) {
+        // 该角色最近玩过的那个窗口（上次写到哪就接着哪）
+        const session = loadStorySessions().find((item) => item.characterId === initialChar)
+          ?? createOrGetStorySession(initialChar);
+        activateSession(session);
+      }
+      setReady(true);
+    });
+  }, [activateSession]);
 
   // Listen for live CSS updates from 小卷
   useEffect(() => {
@@ -606,6 +604,19 @@ export function StoryApp({ onClose }: StoryAppProps) {
     setFoldTagsDraft(next.foldTags ?? "think,thinking");
     setContextExcludedTagsDraft(next.contextExcludedTags ?? "think,thinking");
     setStorageVersion((value) => value + 1);
+  }
+
+  function toggleSessionFavorite(session: StorySession) {
+    // 收藏只改星标，不动 updatedAt：免得一收藏就把顺序顶到最上面
+    updateStorySession(session.id, { favorite: !session.favorite, updatedAt: session.updatedAt });
+    setStorageVersion((value) => value + 1);
+  }
+
+  function handleCreateExtraWindow() {
+    if (!activeCharacterId) return;
+    const created = createStorySession(activeCharacterId);
+    activateSession(created);
+    setDrawerOpen(false);
   }
 
   async function handleSend(userTextInput: string) {
@@ -934,7 +945,9 @@ export function StoryApp({ onClose }: StoryAppProps) {
                 className="story-character-chip"
                 data-active={character.id === activeCharacterId ? "true" : undefined}
                 onClick={() => {
-                  setActiveCharacterId(character.id);
+                  const nextSession = loadStorySessions().find((item) => item.characterId === character.id)
+                    ?? createOrGetStorySession(character.id);
+                  activateSession(nextSession);
                   setDrawerOpen(false);
                 }}
               >
@@ -943,6 +956,55 @@ export function StoryApp({ onClose }: StoryAppProps) {
               </button>
             ))}
           </div>
+        </div>
+
+        <div className="story-drawer-section">
+          <div className="story-drawer-eyebrow">番外窗口 · {currentCharacter.name}</div>
+          <div className="story-window-list">
+            {sessions
+              .filter((session) => session.characterId === activeCharacterId)
+              .map((session) => {
+                const isActiveWindow = session.id === activeSessionId;
+                const preview = session.lastMessagePreview?.trim() || "还没有内容";
+                return (
+                  <div key={session.id} className="story-window-row" data-active={isActiveWindow ? "true" : undefined}>
+                    <button
+                      type="button"
+                      className="story-window-main"
+                      onClick={() => {
+                        activateSession(session);
+                        setDrawerOpen(false);
+                      }}
+                    >
+                      <span className="story-window-title">{session.title?.trim() || "正篇"}</span>
+                      <span className="story-window-preview">{preview}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="story-window-star"
+                      data-on={session.favorite ? "true" : undefined}
+                      aria-label={session.favorite ? "取消收藏" : "收藏这个番外"}
+                      onClick={() => toggleSessionFavorite(session)}
+                    >
+                      {session.favorite ? "★" : "☆"}
+                    </button>
+                  </div>
+                );
+              })}
+          </div>
+          <button type="button" className="story-tool-btn story-window-new" onClick={handleCreateExtraWindow}>
+            ＋ 新建番外窗口
+          </button>
+          <button
+            type="button"
+            className="story-tool-btn story-window-new"
+            onClick={() => {
+              setDrawerOpen(false);
+              setLibraryOpen(true);
+            }}
+          >
+            番外书架 · 搜索 / 收藏
+          </button>
         </div>
 
         <div className="story-drawer-section">
@@ -1067,7 +1129,7 @@ export function StoryApp({ onClose }: StoryAppProps) {
                 <div className="story-meta-body">
                   <div className="story-meta-title">本次阅读：《 {currentCharacter.name} 》</div>
                   <div className="story-meta-tags">
-                    {userIdentity?.name || "我"} x {currentCharacter.name}
+                    {userIdentity?.name || "我"} x {currentCharacter.name} · {currentSession.title?.trim() || "正篇"}
                   </div>
                   <div className="story-meta-desc">
                     {/* Character type might not have description, so we use a stylized default text */}
@@ -1216,6 +1278,133 @@ export function StoryApp({ onClose }: StoryAppProps) {
         onSend={(text) => { void handleSend(text); }}
         onStop={handleStopGeneration}
       />
+
+      {/* 番外书架：所有角色所有窗口都能搜索 / 收藏 / 点进去继续写 */}
+      {libraryOpen && (() => {
+        const keyword = libraryQuery.trim().toLowerCase();
+        const charNameById = new Map(characters.map((character) => [character.id, character.name]));
+        const favoriteCount = sessions.filter((session) => session.favorite).length;
+        const items = sessions.filter((session) => {
+          if (libraryFavOnly && !session.favorite) return false;
+          if (!keyword) return true;
+          const charName = (charNameById.get(session.characterId) || "").toLowerCase();
+          if (charName.includes(keyword)) return true;
+          if ((session.title || "").toLowerCase().includes(keyword)) return true;
+          if ((session.lastMessagePreview || "").toLowerCase().includes(keyword)) return true;
+          return loadStoryMessages(session.id).some((message) => (message.rawContent || "").toLowerCase().includes(keyword));
+        });
+        return (
+          <div style={{
+            position: "absolute", inset: 0, zIndex: 320,
+            background: "var(--c-story-bg-top, #fdfdfd)",
+            display: "flex", flexDirection: "column",
+          }}>
+            <div style={{
+              display: "flex", justifyContent: "space-between", alignItems: "center",
+              padding: "52px 20px 14px",
+              borderBottom: "1px solid rgba(0,0,0,0.04)",
+            }}>
+              <span style={{
+                fontSize: "calc(13px*var(--app-text-scale,1))", letterSpacing: "0.08em",
+                textTransform: "uppercase" as const, fontWeight: 500,
+                color: "var(--c-story-sub, #94a3b8)",
+              }}>
+                番外书架
+              </span>
+              <button className="story-top-btn" onClick={() => setLibraryOpen(false)} aria-label="关闭番外书架">
+                <XMarkIcon width={17} height={17} />
+              </button>
+            </div>
+            <div style={{ padding: "12px 20px 10px", display: "flex", flexDirection: "column", gap: 10 }}>
+              <input
+                type="search"
+                value={libraryQuery}
+                onChange={(event) => setLibraryQuery(event.target.value)}
+                placeholder="搜番外标题、角色名、正文内容…"
+                style={{
+                  width: "100%", boxSizing: "border-box",
+                  padding: "10px 12px", borderRadius: 0, border: "none",
+                  boxShadow: "inset 0 1px 3px rgba(0,0,0,0.06)",
+                  background: "var(--c-story-css-box-bg, rgba(248, 250, 252, 0.6))",
+                  color: "var(--c-story-text, #3a3b3c)",
+                  fontSize: "calc(13px*var(--app-text-scale,1))", lineHeight: 1.6, fontFamily: "inherit",
+                }}
+              />
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <button
+                  type="button"
+                  className="story-tool-btn"
+                  style={{ flex: 1, padding: "9px 0", fontWeight: libraryFavOnly ? 600 : 400 }}
+                  onClick={() => setLibraryFavOnly((value) => !value)}
+                >
+                  {libraryFavOnly ? `★ 只看收藏（${favoriteCount}）` : `☆ 只看收藏（${favoriteCount}）`}
+                </button>
+                <button
+                  type="button"
+                  className="story-tool-btn"
+                  style={{ flex: 1, padding: "9px 0" }}
+                  onClick={() => {
+                    setLibraryOpen(false);
+                    handleCreateExtraWindow();
+                  }}
+                >
+                  ＋ 新建番外
+                </button>
+              </div>
+            </div>
+            <div style={{ flex: 1, overflow: "auto", padding: "4px 20px 24px", display: "flex", flexDirection: "column", gap: 10 }}>
+              {items.length === 0 ? (
+                <div style={{
+                  padding: "32px 0", textAlign: "center",
+                  fontSize: "calc(12px*var(--app-text-scale,1))",
+                  color: "var(--c-story-sub, #94a3b8)",
+                }}>
+                  {keyword ? "没有搜到相关番外" : "还没有番外，去新建一个吧"}
+                </div>
+              ) : items.map((session) => {
+                const charName = charNameById.get(session.characterId) || "角色";
+                const isActiveWindow = session.id === activeSessionId;
+                const preview = session.lastMessagePreview?.trim() || "还没有内容";
+                return (
+                  <div
+                    key={session.id}
+                    className="story-window-row"
+                    data-active={isActiveWindow ? "true" : undefined}
+                    style={{ background: "var(--c-story-panel, rgba(255,255,255,0.5))" }}
+                  >
+                    <button
+                      type="button"
+                      className="story-window-main"
+                      onClick={() => {
+                        activateSession(session);
+                        setLibraryOpen(false);
+                      }}
+                    >
+                      <span className="story-window-title">
+                        {session.title?.trim() || "正篇"}
+                        <span className="story-window-char">{charName}</span>
+                      </span>
+                      <span className="story-window-preview">{preview}</span>
+                      <span className="story-window-time">
+                        {formatStoryTime(session.updatedAt)}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      className="story-window-star"
+                      data-on={session.favorite ? "true" : undefined}
+                      aria-label={session.favorite ? "取消收藏" : "收藏这个番外"}
+                      onClick={() => toggleSessionFavorite(session)}
+                    >
+                      {session.favorite ? "★" : "☆"}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        );
+      })()}
 
       {/* CSS Style Modal */}
       {cssModalOpen && (
