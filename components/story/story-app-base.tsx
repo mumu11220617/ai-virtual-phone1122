@@ -2,6 +2,7 @@
 
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { Pencil } from "lucide-react";
 import {
   BookOpenIcon,
   PaintBrushIcon,
@@ -298,6 +299,8 @@ export function StoryApp({ onClose }: StoryAppProps) {
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [libraryQuery, setLibraryQuery] = useState("");
   const [libraryFavOnly, setLibraryFavOnly] = useState(false);
+  const [renameSessionId, setRenameSessionId] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState("");
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const shellInnerRef = useRef<HTMLDivElement | null>(null);
   const mountedRef = useRef(true);
@@ -617,6 +620,34 @@ export function StoryApp({ onClose }: StoryAppProps) {
     const created = createStorySession(activeCharacterId);
     activateSession(created);
     setDrawerOpen(false);
+    // 新建完直接让她起名（懒得改也能直接取消，先用「番外 N」）
+    setRenameSessionId(created.id);
+    setRenameDraft(created.title?.trim() || "");
+  }
+
+  function openRenameWindow(session: StorySession) {
+    setRenameSessionId(session.id);
+    setRenameDraft(session.title?.trim() || "");
+  }
+
+  function saveRenameWindow() {
+    if (!renameSessionId) return;
+    const nextTitle = renameDraft.trim();
+    if (nextTitle) {
+      const target = _renameLookup(renameSessionId);
+      updateStorySession(renameSessionId, {
+        title: nextTitle,
+        // 改名不动排序时间
+        updatedAt: target?.updatedAt,
+      });
+      setStorageVersion((value) => value + 1);
+    }
+    setRenameSessionId(null);
+    setRenameDraft("");
+  }
+
+  function _renameLookup(sessionId: string): StorySession | undefined {
+    return loadStorySessions().find((session) => session.id === sessionId);
   }
 
   async function handleSend(userTextInput: string) {
@@ -981,6 +1012,14 @@ export function StoryApp({ onClose }: StoryAppProps) {
                     </button>
                     <button
                       type="button"
+                      className="story-window-edit"
+                      aria-label="给这个窗口改名"
+                      onClick={() => openRenameWindow(session)}
+                    >
+                      <Pencil size={13} />
+                    </button>
+                    <button
+                      type="button"
                       className="story-window-star"
                       data-on={session.favorite ? "true" : undefined}
                       aria-label={session.favorite ? "取消收藏" : "收藏这个番外"}
@@ -1279,6 +1318,69 @@ export function StoryApp({ onClose }: StoryAppProps) {
         onStop={handleStopGeneration}
       />
 
+      {/* 给窗口改名 */}
+      {renameSessionId && (
+        <div
+          style={{
+            position: "absolute", inset: 0, zIndex: 400,
+            background: "rgba(0,0,0,0.25)",
+            display: "flex", alignItems: "center", justifyContent: "center",
+            padding: 24, boxSizing: "border-box",
+          }}
+          onClick={() => { setRenameSessionId(null); setRenameDraft(""); }}
+        >
+          <div
+            style={{
+              width: "100%", maxWidth: 360, boxSizing: "border-box",
+              background: "var(--c-story-bg-top, #fdfdfd)",
+              boxShadow: "var(--story-paper-shadow)",
+              padding: 18,
+            }}
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="story-drawer-eyebrow" style={{ marginBottom: 10 }}>给这个窗口起个名字</div>
+            <input
+              autoFocus
+              type="text"
+              value={renameDraft}
+              maxLength={40}
+              onChange={(event) => setRenameDraft(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") { event.preventDefault(); saveRenameWindow(); }
+                if (event.key === "Escape") { setRenameSessionId(null); setRenameDraft(""); }
+              }}
+              placeholder="比如：雨夜重逢"
+              style={{
+                width: "100%", boxSizing: "border-box",
+                padding: "10px 12px", borderRadius: 0, border: "none",
+                boxShadow: "inset 0 1px 3px rgba(0,0,0,0.06)",
+                background: "var(--c-story-css-box-bg, rgba(248, 250, 252, 0.6))",
+                color: "var(--c-story-text, #3a3b3c)",
+                fontSize: "calc(14px*var(--app-text-scale,1))", lineHeight: 1.6, fontFamily: "inherit",
+              }}
+            />
+            <div style={{ display: "flex", gap: 10, marginTop: 14 }}>
+              <button
+                type="button"
+                className="story-tool-btn"
+                style={{ flex: 1, padding: "10px 0" }}
+                onClick={() => { setRenameSessionId(null); setRenameDraft(""); }}
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                className="story-tool-btn"
+                style={{ flex: 1, padding: "10px 0", fontWeight: 600 }}
+                onClick={saveRenameWindow}
+              >
+                保存
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* 番外书架：所有角色所有窗口都能搜索 / 收藏 / 点进去继续写 */}
       {libraryOpen && (() => {
         const keyword = libraryQuery.trim().toLowerCase();
@@ -1388,6 +1490,14 @@ export function StoryApp({ onClose }: StoryAppProps) {
                       <span className="story-window-time">
                         {formatStoryTime(session.updatedAt)}
                       </span>
+                    </button>
+                    <button
+                      type="button"
+                      className="story-window-edit"
+                      aria-label="给这个窗口改名"
+                      onClick={() => openRenameWindow(session)}
+                    >
+                      <Pencil size={13} />
                     </button>
                     <button
                       type="button"

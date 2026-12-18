@@ -1112,3 +1112,20 @@
         .story-window-new {
           margin-top: 8px;
         }
+        .story-window-edit {
+          flex: 0 0 auto;
+          align-self: center;
+          width: 30px;
+          height: 30px;
+          border: none;
+          background: transparent;
+          cursor: pointer;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          color: var(--c-story-sub, #94a3b8);
+          opacity: 0.75;
+        }
+        .story-window-edit:active {
+          opacity: 1;
+        }
