@@ -11,7 +11,7 @@ import { resolveUserIdentity } from "./settings-storage";
 import { loadMemoryConfig } from "./memory-storage";
 import type { MemoryConfig } from "./memory-types";
 import { estimateTokens } from "./token-counter";
-import { loadStoryProjectionEntries } from "./story-storage";
+import { clearStoryMessageSummary, loadStoryProjectionEntries } from "./story-storage";
 import { buildTwoLevelMomentThreads } from "./moments-comment-threading";
 import { loadVnProjectionEntries } from "./vn-storage";
 import { loadMapProjectionEntries, loadMapSharedProjectionEntries } from "./map-storage";
@@ -1436,4 +1436,21 @@ export function formatTimelineForSummarization(
         latest: entries[entries.length - 1].timestamp,
         count: entries.length,
     };
+}
+
+
+/** 短期记忆里能不能删这条（目前支持：剧情事件总结） */
+export function canDeleteNativeTimelineEntry(entryId: string): boolean {
+  return entryId.startsWith("story_projection_");
+}
+
+/**
+ * 从短期记忆里移除一条事件：只清掉那条的「事件总结」（storySummary），
+ * 剧情正文 / 聊天记录都不动。返回是否真的删掉了。
+ */
+export function deleteNativeTimelineEntry(entryId: string): boolean {
+  if (entryId.startsWith("story_projection_")) {
+    return clearStoryMessageSummary(entryId.slice("story_projection_".length));
+  }
+  return false;
 }

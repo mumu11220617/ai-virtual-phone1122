@@ -263,6 +263,16 @@ export function editStoryMessage(messageId: string, newRawContent: string): void
     storyDb.messages.put(_messagesCache[idx]).catch(() => undefined);
 }
 
+/** 清掉某条剧情消息的「事件总结」：短期记忆里那条事件就没了，正文不动 */
+export function clearStoryMessageSummary(messageId: string): boolean {
+  const idx = _messagesCache.findIndex((message) => message.id === messageId);
+  if (idx === -1) return false;
+  if (!_messagesCache[idx].storySummary) return false;
+  _messagesCache[idx] = { ..._messagesCache[idx], storySummary: undefined };
+  storyDb.messages.put(_messagesCache[idx]).catch(() => undefined);
+  return true;
+}
+
 export function replaceStoryMessages(sessionId: string, messages: StoryMessage[]): void {
   _messagesCache = _messagesCache.filter((message) => message.sessionId !== sessionId);
   _messagesCache.push(...messages);

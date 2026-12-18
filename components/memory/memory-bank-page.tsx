@@ -22,7 +22,7 @@ import {
     getLastCoreSummarizedTimestamp,
 } from "@/lib/memory-storage";
 import { hydrateChatStorage } from "@/lib/chat-storage";
-import { loadNativeTimeline, type NativeTimelineEntry } from "@/lib/short-term-assembler";
+import { deleteNativeTimelineEntry, loadNativeTimeline, type NativeTimelineEntry } from "@/lib/short-term-assembler";
 import { runSummarizationPipeline } from "@/lib/memory-summarizer";
 import { runCoreMemoryPipeline } from "@/lib/core-memory-builder";
 import { resolveAuxiliaryApiConfig, resolveUserIdentity } from "@/lib/settings-storage";
@@ -317,6 +317,13 @@ export function MemoryBankPage({ view, selectedCharId, onSelectChar, onNotice }:
     const handleSelectChar = (char: Character) => {
         onSelectChar(char.id);
     };
+
+    // 短期时间线里移除一条（目前是剧情的「事件总结」）：只清 summary，剧情正文不动
+    const handleDeleteShortTermEntry = useCallback((entryId: string) => {
+        if (!deleteNativeTimelineEntry(entryId)) return;
+        setShortTermEvents(prev => prev.filter(e => e.id !== entryId));
+        setSharedEvents(prev => prev.filter(e => e.id !== entryId));
+    }, []);
 
     const handleDeleteEntry = async (id: string) => {
         await deleteMemoryEntry(id);
@@ -683,6 +690,7 @@ export function MemoryBankPage({ view, selectedCharId, onSelectChar, onNotice }:
                             <MemoryTimeline
                                 events={shortTermEvents}
                                 userName={resolveUserIdentity(selectedCharId!)?.name || "用户"}
+                                onDeleteEntry={handleDeleteShortTermEntry}
                             />
                         </>
                     ) : activeTab === "shared" ? (
@@ -695,6 +703,7 @@ export function MemoryBankPage({ view, selectedCharId, onSelectChar, onNotice }:
                             <MemoryTimeline
                                 events={sharedEvents}
                                 userName={resolveUserIdentity(selectedCharId!)?.name || "用户"}
+                                onDeleteEntry={handleDeleteShortTermEntry}
                             />
                         )
                     ) : activeTab === "core" ? (

@@ -425,7 +425,7 @@ function formatClusterDate(cluster: TimelineCluster): string {
    Inline detail — renders the former modal content inside cards
    ================================================================ */
 
-function ClusterDetail({ cluster }: { cluster: TimelineCluster }) {
+function ClusterDetail({ cluster, onDeleteEntry }: { cluster: TimelineCluster; onDeleteEntry?: (entryId: string) => void }) {
     return (
         <div className="mem-tl-card-detail" onClick={(event) => event.stopPropagation()}>
             {(() => {
@@ -511,11 +511,35 @@ function ClusterDetail({ cluster }: { cluster: TimelineCluster }) {
                         ) : group.type === "projection" ? (
                             (() => {
                                 const entry = group.entries[0] as ParsedProjection;
+                                const removable = Boolean(onDeleteEntry) && entry.source === "story" && entry.id.startsWith("story_projection_");
                                 return (
                                     <div className="mem-tl-system" style={{ padding: "8px 12px", background: "color-mix(in srgb, var(--c-icon-active) 6%, transparent)", borderRadius: 8, border: "1px solid color-mix(in srgb, var(--c-icon-active) 12%, transparent)" }}>
                                         <span className="ui-status-tag" data-variant="action" style={{ marginRight: 6, fontSize: "calc(10px*var(--app-text-scale,1))" }}>{entry.label}</span>
                                         <span className="mem-tl-projection-text">{entry.message}</span>
                                         <span className="mem-tl-bubble-ts" style={{ marginLeft: 6 }}>{fmtTime(entry.timestamp)}</span>
+                                        {removable && (
+                                            <button
+                                                type="button"
+                                                aria-label="从短期记忆移除这条"
+                                                title="从短期记忆移除"
+                                                onClick={(event) => {
+                                                    event.stopPropagation();
+                                                    onDeleteEntry?.(entry.id);
+                                                }}
+                                                style={{
+                                                    marginLeft: 8,
+                                                    border: "none",
+                                                    background: "transparent",
+                                                    color: "var(--c-danger, #e74c3c)",
+                                                    fontSize: "calc(12px*var(--app-text-scale,1))",
+                                                    padding: "2px 6px",
+                                                    cursor: "pointer",
+                                                    opacity: 0.75,
+                                                }}
+                                            >
+                                                删除
+                                            </button>
+                                        )}
                                     </div>
                                 );
                             })()
@@ -598,12 +622,13 @@ function ClusterDetail({ cluster }: { cluster: TimelineCluster }) {
 type Props = {
     events: NativeTimelineEntry[];
     userName: string;
+    onDeleteEntry?: (entryId: string) => void;
 };
 
 // 每批渲染的簇数：全部一次性渲染会在重数据账号上把 DOM 撑爆
 const CLUSTER_PAGE_SIZE = 30;
 
-export function MemoryTimeline({ events, userName }: Props) {
+export function MemoryTimeline({ events, userName, onDeleteEntry }: Props) {
     const [expandedClusterId, setExpandedClusterId] = useState<string | null>(null);
     const [visibleCount, setVisibleCount] = useState(CLUSTER_PAGE_SIZE);
 
@@ -652,7 +677,7 @@ export function MemoryTimeline({ events, userName }: Props) {
                                 <span className="mem-tl-card-count">{cluster.entryCount} 条记录</span>
                             </div>
                             {expanded ? (
-                                <ClusterDetail cluster={cluster} />
+                                <ClusterDetail cluster={cluster} onDeleteEntry={onDeleteEntry} />
                             ) : (
                                 <div className="mem-tl-card-excerpts">
                                     {cluster.excerpts.length > 0 ? cluster.excerpts.map((ex, i) => (
