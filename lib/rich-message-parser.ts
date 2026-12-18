@@ -22,6 +22,19 @@ import {
     type RegisteredCustomAppChatDirective,
 } from "./custom-app-chat-directives";
 
+/**
+ * 语音条里模型偶尔会写 TTS 语气/停顿标签：Minimax 的 (sighs) (laughs) 等英文括注、
+ * <#0.5#> 这种停顿标记。它们不该出现在展示文字里，也不该被其它 TTS 当英文念。
+ * 只清「纯英文的括注」和 <#数字#> 停顿，中文括注（笑）之类不动。
+ */
+export function stripVoiceAnnotationTags(text: string): string {
+    return text
+        .replace(/<#\s*[\d.]+\s*#>/g, "")
+        .replace(/[（(]\s*[A-Za-z][A-Za-z\s,'’\-]*\s*[)）]/g, "")
+        .replace(/\s{2,}/g, " ")
+        .trim();
+}
+
 // ── Types ──────────────────────────────────────────────
 
 export interface ParsedMessagePart {
@@ -255,7 +268,7 @@ const RICH_PATTERNS: {
         build: (m) => ({
             content: "",
             mediaType: "audio" as const,
-            mediaData: { label: m[1].trim() },
+            mediaData: { label: stripVoiceAnnotationTags(m[1]) || m[1].trim() },
         }),
     },
     {
