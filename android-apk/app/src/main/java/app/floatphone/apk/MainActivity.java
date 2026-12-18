@@ -416,7 +416,14 @@ public class MainActivity extends Activity {
                 byte[] data = Base64.decode(base64 == null ? "" : base64, Base64.DEFAULT);
                 if (data.length == 0) return "ERR:empty";
 
-                // 全部保存到用户指定的文件夹：内部存储根目录 / AA慕容专属/float专属下载
+                // 图片/视频（Android 10+）走 MediaStore：登记进系统媒体库，
+                // 相册里才能看到（直接写 /sdcard 下自定义文件夹，系统不会索引 → 相册不显示）。
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+                        && (safeMime.startsWith("image/") || safeMime.startsWith("video/"))) {
+                    return saveMediaViaMediaStore(safeName, safeMime, data);
+                }
+
+                // 其他文件保存到用户指定的文件夹：内部存储根目录 / AA慕容专属/float专属下载
                 // （Android 11+ 需要「所有文件访问」权限；没有就先拉起授权页）
                 boolean canWrite;
                 if (Build.VERSION.SDK_INT >= 30) {
@@ -461,6 +468,46 @@ public class MainActivity extends Activity {
             } catch (Throwable t) {
                 return "ERR:" + (t.getMessage() == null ? t.toString() : t.getMessage());
             }
+        }
+
+        /**
+         * 把图片/视频通过 MediaStore 存进相册（Android 10+ 不需要「所有文件访问」权限也能写）。
+         * 落盘位置：/sdcard/Pictures/AA慕容专属/float专属下载（视频在 Movies 下），相册里能直接看到。
+         */
+        private String saveMediaViaMediaStore(String name, String mime, byte[] data) throws Exception {
+            boolean isVideo = mime.startsWith("video/");
+            Uri collection = isVideo ? MediaStore.Video.Media.EXTERNAL_CONTENT_URI : MediaStore.Images.Media.EXTERNAL_CONTENT_URI;
+            String bucket = (isVideo ? Environment.DIRECTORY_MOVIES : Environment.DIRECTORY_PICTURES)
+                    + "/AA慕容专属/float专属下载";
+            ContentValues values = new ContentValues();
+            values.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+            values.put(MediaStore.MediaColumns.MIME_TYPE, mime);
+            values.put(MediaStore.MediaColumns.RELATIVE_PATH, bucket);
+            values.put(MediaStore.MediaColumns.IS_PENDING, 1);
+            android.content.ContentResolver resolver = getContentResolver();
+            Uri item = resolver.insert(collection, values);
+            if (item == null) return "ERR:MediaStore";
+            try {
+                OutputStream os = resolver.openOutputStream(item);
+                if (os == null) {
+                    resolver.delete(item, null, null);
+                    return "ERR:openOutputStream";
+                }
+                try {
+                    os.write(data);
+                    os.flush();
+                } finally {
+                    try { os.close(); } catch (IOException ignored) { }
+                }
+                ContentValues done = new ContentValues();
+                done.put(MediaStore.MediaColumns.IS_PENDING, 0);
+                resolver.update(item, done, null, null);
+            } catch (Throwable t) {
+                try { resolver.delete(item, null, null); } catch (Throwable ignored) { }
+                if (t instanceof Exception) throw (Exception) t;
+                throw new Exception(String.valueOf(t));
+            }
+            return "OK:" + Environment.getExternalStorageDirectory().getAbsolutePath() + "/" + bucket + "/" + name;
         }
 
         /** 同名文件已存在时自动加 (1)(2)…，不覆盖旧文件 */
