@@ -2,6 +2,7 @@ package app.floatphone.apk;
 
 import android.Manifest;
 import android.annotation.SuppressLint;
+import android.content.ContentValues;
 import android.content.pm.PackageManager;
 import android.app.Activity;
 import android.content.Intent;
@@ -10,6 +11,9 @@ import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
+import android.provider.MediaStore;
+import android.util.Base64;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
@@ -28,8 +32,11 @@ import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 
 import java.io.ByteArrayInputStream;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
@@ -62,6 +69,7 @@ public class MainActivity extends Activity {
     private String pendingGeoOrigin;
     private GeolocationPermissions.Callback pendingGeoCallback;
     private static final int REQ_GEO_PERM = 7003;
+    private static final int REQ_SAVE_PERM = 7004;
 
     @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
     @Override
@@ -219,6 +227,7 @@ public class MainActivity extends Activity {
             if (Build.VERSION.SDK_INT >= 34) healthBridge = new HealthConnectBridge(this);
         } catch (Throwable ignored) { }
         web.addJavascriptInterface(new HealthJs(), "AndroidHealth");
+        web.addJavascriptInterface(new SaveJs(), "AndroidSaver");
         web.loadUrl(START_URL);
     }
 
@@ -394,6 +403,76 @@ public class MainActivity extends Activity {
     private WebResourceResponse notFound() {
         return new WebResourceResponse("text/plain", "utf-8", 404, "Not Found", null,
                 new ByteArrayInputStream("404".getBytes()));
+    }
+
+    // ── 保存到相册/下载：WebView 里 a[download]+blob: 不会启动下载，必须走原生桥 ──
+
+    private class SaveJs {
+        @android.webkit.JavascriptInterface
+        public String saveBase64(String filename, String mime, String base64) {
+            try {
+                String safeName = sanitizeFilename(filename);
+                String safeMime = (mime == null || mime.trim().isEmpty()) ? "application/octet-stream" : mime.trim();
+                byte[] data = Base64.decode(base64 == null ? "" : base64, Base64.DEFAULT);
+                if (data.length == 0) return "ERR:empty";
+
+                if (Build.VERSION.SDK_INT >= 29) {
+                    ContentValues values = new ContentValues();
+                    values.put(MediaStore.MediaColumns.DISPLAY_NAME, safeName);
+                    values.put(MediaStore.MediaColumns.MIME_TYPE, safeMime);
+                    Uri collection;
+                    if (safeMime.startsWith("image/")) {
+                        collection = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY);
+                        values.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/float");
+                    } else if (safeMime.startsWith("video/")) {
+                        collection = MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY);
+                        values.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/float");
+                    } else {
+                        collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY);
+                        values.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/float");
+                    }
+                    Uri uri = getContentResolver().insert(collection, values);
+                    if (uri == null) return "ERR:insert";
+                    OutputStream os = null;
+                    try {
+                        os = getContentResolver().openOutputStream(uri);
+                        os.write(data);
+                    } finally {
+                        if (os != null) try { os.close(); } catch (IOException ignored) { }
+                    }
+                    return "OK:" + uri.toString();
+                }
+
+                // Android 9 及以下：直接写公共目录（需要 WRITE_EXTERNAL_STORAGE）
+                if (checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+                    requestPermissions(new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE}, REQ_SAVE_PERM);
+                    return "ERR:permission";
+                }
+                File dir = new File(Environment.getExternalStoragePublicDirectory(
+                        safeMime.startsWith("image/") ? Environment.DIRECTORY_PICTURES : Environment.DIRECTORY_DOWNLOADS), "float");
+                if (!dir.exists()) dir.mkdirs();
+                File out = new File(dir, safeName);
+                FileOutputStream fos = new FileOutputStream(out);
+                try {
+                    fos.write(data);
+                } finally {
+                    try { fos.close(); } catch (IOException ignored) { }
+                }
+                sendBroadcast(new Intent(Intent.ACTION_MEDIA_SCANNER_SCAN_FILE, Uri.fromFile(out)));
+                return "OK:" + out.getAbsolutePath();
+            } catch (Throwable t) {
+                return "ERR:" + (t.getMessage() == null ? t.toString() : t.getMessage());
+            }
+        }
+
+        private String sanitizeFilename(String filename) {
+            String name = (filename == null || filename.trim().isEmpty())
+                    ? ("float-" + System.currentTimeMillis()) : filename.trim();
+            name = name.replace('\\', '_').replace('/', '_').replace(':', '_').replace('*', '_')
+                    .replace('?', '_').replace('"', '_').replace('<', '_').replace('>', '_').replace('|', '_');
+            if (name.length() > 120) name = name.substring(0, 120);
+            return name;
+        }
     }
 
     private class HealthJs {

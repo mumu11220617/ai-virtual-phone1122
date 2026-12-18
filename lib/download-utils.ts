@@ -14,8 +14,51 @@ export function isIOSBrowser(): boolean {
     return /iPad|iPhone|iPod/i.test(ua) || (platform === "MacIntel" && navigator.maxTouchPoints > 1);
 }
 
+// APK 壳的原生保存桥：WebView 里 a[download] + blob: 不会触发下载，
+// 所以 APK 注入 window.AndroidSaver.saveBase64(filename, mime, base64)，由它写进相册/下载。
+type AndroidSaverBridge = {
+    saveBase64: (filename: string, mime: string, base64: string) => string;
+};
+
+function getAndroidSaverBridge(): AndroidSaverBridge | null {
+    if (typeof window === "undefined") return null;
+    const bridge = (window as any).AndroidSaver as AndroidSaverBridge | undefined;
+    return bridge && typeof bridge.saveBase64 === "function" ? bridge : null;
+}
+
+function blobToBase64Payload(blob: Blob): Promise<string> {
+    return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+            const text = typeof reader.result === "string" ? reader.result : "";
+            const comma = text.indexOf(",");
+            resolve(comma >= 0 ? text.slice(comma + 1) : text);
+        };
+        reader.onerror = () => reject(new Error("读取文件失败"));
+        reader.readAsDataURL(blob);
+    });
+}
+
 export async function downloadFile(blob: Blob, filename: string, options: DownloadFileOptions = {}): Promise<void> {
     const url = URL.createObjectURL(blob);
+    const androidBridge = getAndroidSaverBridge();
+    if (androidBridge) {
+        try {
+            const base64 = await blobToBase64Payload(blob);
+            const result = androidBridge.saveBase64(filename, blob.type || "application/octet-stream", base64);
+            const text = typeof result === "string" ? result : "";
+            if (text.startsWith("OK")) {
+                URL.revokeObjectURL(url);
+                return;
+            }
+            URL.revokeObjectURL(url);
+            if (text === "ERR:permission") throw new Error("需要存储权限，请授权后再保存一次");
+            throw new Error(text.replace(/^ERR:/, "") || "保存失败");
+        } catch (err) {
+            URL.revokeObjectURL(url);
+            throw err instanceof Error ? err : new Error(String(err));
+        }
+    }
     const anchorDownload = () => {
         const a = document.createElement("a");
         a.href = url;
