@@ -51,6 +51,10 @@ export const LazyStoryApp = dynamic(
   () => import("@/components/story/story-app").then((m) => m.StoryApp),
   { ssr: false, loading: noPlaceholder }
 );
+export const LazyExtraTheatreApp = dynamic(
+  () => import("@/components/extra/extra-theatre-app").then((m) => m.ExtraTheatreApp),
+  { ssr: false, loading: noPlaceholder }
+);
 export const LazyVnApp = dynamic(
   () => import("@/components/vn/vn-app").then((m) => m.VnApp),
   { ssr: false, loading: noPlaceholder }

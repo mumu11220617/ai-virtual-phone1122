@@ -19,6 +19,7 @@ import {
   LazyMixologyApp as MixologyApp,
   LazyWeddingApp as WeddingApp,
   LazyLifeRecordApp as LifeRecordApp,
+  LazyExtraTheatreApp as ExtraTheatreApp,
   LazyXiaohongshuApp as XiaohongshuApp,
   LazyXhsFreeRoamApp,
   LazyShoppingApp as ShoppingApp,
@@ -4468,6 +4469,10 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#121110;color:rgb
 
     if (activeApp === "life_record") {
       return <LifeRecordApp onClose={() => setActiveApp(null)} />;
+    }
+
+    if (activeApp === "extra_theatre") {
+      return <ExtraTheatreApp onClose={() => setActiveApp(null)} />;
     }
 
     if (activeApp === "xhs_free_roam") {

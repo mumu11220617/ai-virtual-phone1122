@@ -32,7 +32,8 @@ export type IconId =
   | "qa"
   | "mixology"
   | "wedding"
-  | "life_record";
+  | "life_record"
+  | "extra_theatre";
 
 // 桌面文件夹：以 folder: 前缀的 id 伪装成图标占一个格子参与拖拽/换页，
 // 内容（名字 + 成员图标）另存 DesktopFolderMap。文件夹不允许进 dock。
@@ -138,4 +139,5 @@ export const ICONS: Record<IconId, IconMeta> = {
   mixology: { id: "mixology", label: "独家特调", tone: "var(--c-icon-violet)", placeholder: false },
   wedding: { id: "wedding", label: "婚庆公司", tone: "var(--c-icon-rose)", placeholder: false },
   life_record: { id: "life_record", label: "生活记录", tone: "var(--c-icon-teal)", placeholder: false },
+  extra_theatre: { id: "extra_theatre", label: "番外", tone: "var(--c-icon-cocreate, #c8b58a)", placeholder: false },
 };
