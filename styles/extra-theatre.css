@@ -789,3 +789,45 @@
 .extra-export-btn:disabled {
   opacity: 0.45;
 }
+
+/* P5：HTML 作品 / 主题 / 摘要 */
+.extra-html-frame {
+  margin-top: 10px;
+  width: 100%;
+  height: 62vh;
+  min-height: 320px;
+  border: 1px solid var(--c-card-border, #e3e1dd);
+  border-radius: 12px;
+  background: #ffffff;
+  display: block;
+}
+.extra-theme-swatch {
+  flex: 0 0 auto;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  border: 1px solid #ddd;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 600;
+}
+.extra-summary-card {
+  border: 1px solid var(--c-card-border, #e3e1dd);
+  border-radius: 12px;
+  padding: 10px 12px;
+  background: var(--c-panel, #fff);
+}
+.extra-summary-head {
+  font-size: calc(12px * var(--app-text-scale, 1));
+  font-weight: 600;
+  color: var(--c-text-title, #2c3440);
+  margin-bottom: 4px;
+}
+.extra-summary-body {
+  font-size: calc(13px * var(--app-text-scale, 1));
+  line-height: 1.7;
+  white-space: pre-wrap;
+  color: var(--c-text, #797e85);
+}

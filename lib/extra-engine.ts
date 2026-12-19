@@ -125,13 +125,34 @@ function countProseChars(text: string): number {
   return text.replace(/\s+/g, "").length;
 }
 
+function buildSummariesBlock(work: ExtraWork): string[] {
+  const summaries = work.summaries || [];
+  if (summaries.length === 0) return [];
+  const lines: string[] = [];
+  const hundreds = [...summaries].filter((item) => item.kind === "hundred").sort((a, b) => a.upTo - b.upTo);
+  const tens = [...summaries].filter((item) => item.kind === "ten").sort((a, b) => a.upTo - b.upTo);
+  if (hundreds.length > 0) {
+    lines.push("【前情大总结】");
+    lines.push(hundreds[hundreds.length - 1].content.slice(0, 4000));
+  }
+  const recentTens = tens.slice(-3);
+  if (recentTens.length > 0) {
+    lines.push("【前情十节摘要】");
+    for (const item of recentTens) lines.push(`（到第 ${item.upTo} 节）${item.content}`);
+  }
+  return lines;
+}
+
 function buildTaskInstruction(work: ExtraWork, characterName: string, userName: string, requirement: string, isFirst: boolean, existingText?: string): string {
   const tier = getExtraWordTier(work.config.wordTier);
+  const isHtml = work.mode === "html";
   const lines: string[] = [];
   lines.push("【番外小剧场 · 本次任务】");
   lines.push(`角色：${characterName}；我：${userName}`);
   lines.push(`番外要求：${requirement.trim() || "（没有额外要求，顺着角色和设定开始）"}`);
-  if (tier.min > 0) {
+  if (isHtml) {
+    lines.push("本节篇幅：HTML 作品（交互页面/视觉小说页/小游戏页），不按字数要求，做到完整可运行、好看即可");
+  } else if (tier.min > 0) {
     lines.push(`本节篇幅：${tier.label}（尽量写到 ${tier.min} 字以上，${tier.max} 字以内）`);
   } else {
     lines.push("本节篇幅：不限字数，写到你认为合适的长度");
@@ -141,10 +162,18 @@ function buildTaskInstruction(work: ExtraWork, characterName: string, userName: 
   } else if (existingText) {
     lines.push(`这是续写。前文已经写了 ${countProseChars(existingText)} 字，请直接接着往下写，不要重复前文，也不要重新交代背景。`);
   }
+  lines.push(...buildSummariesBlock(work));
   lines.push("【输出要求】");
-  lines.push("1. 直接输出番外正文，不要任何解释、前言、客套话（不要写「好的」「以下是…」）。");
-  lines.push("2. 自然段叙述，可以分段，允许 Markdown。");
-  lines.push("3. 不要输出 <summary>、JSON、代码块包裹或额外说明。");
+  if (isHtml) {
+    lines.push("1. 直接输出一个完整、可独立运行的 HTML 文档（从 <!doctype html> 开始，到 </html> 结束），不要用 ``` 代码块包裹，不要任何解释文字。");
+    lines.push("2. <style> 和 <script> 写内联在文档里，做移动端适配（viewport、max-width、适配手机屏）。");
+    lines.push("3. 可以加 CSS 动画、渐变、点击/翻页/选项等交互，但不能引用外部不存在的脚本或图片（可用 emoji / 内联 SVG / 纯 CSS 画）。");
+    lines.push("4. 这是第 " + (isFirst ? "1" : "后续") + " 节，接着前文的进度继续做新的页面或新的一章即可。");
+  } else {
+    lines.push("1. 直接输出番外正文，不要任何解释、前言、客套话（不要写「好的」「以下是…」）。");
+    lines.push("2. 自然段叙述，可以分段，允许 Markdown。");
+    lines.push("3. 不要输出 <summary>、JSON、代码块包裹或额外说明。");
+  }
   return lines.join("\n");
 }
 
@@ -261,7 +290,7 @@ export async function generateExtraChapter(
   options?.onProgress?.(content);
 
   const tier = getExtraWordTier(work.config.wordTier);
-  if (work.config.autoTopUp !== false && tier.min > 0) {
+  if (work.mode !== "html" && work.config.autoTopUp !== false && tier.min > 0) {
     let rounds = 0;
     while (countProseChars(content) < tier.min && rounds < 2) {
       rounds += 1;
@@ -296,4 +325,44 @@ export async function generateExtraChapter(
     model: apiConfig.defaultModel || "",
     presetName: preset?.name || "默认预设",
   };
+}
+
+
+// ── 长番外的滚动摘要（每 10 节一条，每 100 节一条大总结）──
+
+async function callExtraSummaryLlm(work: ExtraWork, prompt: string): Promise<string> {
+  const character = resolveCharacter(work.characterId);
+  const userIdentity = resolveUserIdentity(work.characterId, "story") ?? resolveUserIdentity();
+  const apiConfig = resolveExtraApi(work.characterId, work.config.apiConfigId);
+  const basePreset = resolveExtraPreset(work.characterId, work.config.presetId);
+  const preset = basePreset ? filterPresetPrompts(basePreset, work.config.presetPromptIds) : null;
+  const messages: LLMMessage[] = [
+    { role: "system", content: `你是番外《${work.title}》的摘要助手，只输出摘要正文，不要标题、不要解释。` },
+    { role: "user", content: prompt },
+  ];
+  return sendLLMRequestPreferStream(apiConfig, preset, messages, [], {
+    characterName: character.name,
+    userName: userIdentity?.name || "用户",
+  }, {
+    skipOutputRegex: true,
+    appId: "story",
+    appTags: ["story"],
+  });
+}
+
+export async function summarizeExtraChapters(
+  work: ExtraWork,
+  chapters: ExtraChapter[],
+  kind: "ten" | "hundred"
+): Promise<string> {
+  if (kind === "ten") {
+    const slice = chapters.slice(-10);
+    const body = slice.map((chapter) => `【第 ${chapter.index} 节】\n${chapter.content.slice(0, 6000)}`).join("\n\n");
+    const prompt = `请把下面这 10 节番外压缩成一条 200-300 字的剧情摘要：保留关键情节、人物关系变化、重要细节和未解线索，按先后顺序写。只输出摘要正文。\n\n${body}`;
+    return (await callExtraSummaryLlm(work, prompt)).trim();
+  }
+  const tens = (work.summaries || []).filter((item) => item.kind === "ten").sort((a, b) => a.upTo - b.upTo);
+  const body = tens.map((item) => `（至第 ${item.upTo} 节）${item.content}`).join("\n\n");
+  const prompt = `请把下面这部番外到目前为止的十节摘要汇总成一条 300-500 字的大总结：保留主线、人物关系、关键转折和未解伏笔。只输出总结正文。\n\n${body}`;
+  return (await callExtraSummaryLlm(work, prompt)).trim();
 }

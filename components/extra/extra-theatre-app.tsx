@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Archive, ArrowLeft, BookOpen, Check, Loader2, Pencil, Plus, Search, Square, Star, Trash2, X } from "lucide-react";
+import { Archive, ArrowLeft, BookOpen, Check, Loader2, Palette, Pencil, Plus, Search, Square, Star, Trash2, X } from "lucide-react";
 
 import { Avatar } from "@/components/ui/primitives";
 import { loadCharacters } from "@/lib/character-storage";
@@ -27,12 +27,15 @@ import { downloadFile } from "@/lib/download-utils";
 import { buildCategoryReadingHtml, buildExtraBackupZip, readExtraBackupFile, type ExtraBackupFile } from "@/lib/extra-backup";
 import {
   generateExtraChapter,
+  summarizeExtraChapters,
   listExtraApiOptions,
   listExtraPresetOptions,
   listExtraWorldBookOptions,
 } from "@/lib/extra-engine";
 import {
+  EXTRA_READING_THEMES,
   EXTRA_WORD_TIERS,
+  getExtraTheme,
   getExtraWordTier,
   type ExtraScript,
   type ExtraWordTier,
@@ -139,6 +142,12 @@ export function ExtraTheatreApp({ onClose }: ExtraAppProps) {
   const [backupBusy, setBackupBusy] = useState<string | null>(null);
   const [backupNotice, setBackupNotice] = useState("");
   const [importPreview, setImportPreview] = useState<(ExtraBackupFile & { fileName: string }) | null>(null);
+
+  // P5：模式 / 美化主题 / 摘要
+  const [newMode, setNewMode] = useState<"prose" | "html">("prose");
+  const [themeOpen, setThemeOpen] = useState(false);
+  const [summaryOpen, setSummaryOpen] = useState(false);
+  const [summaryBusy, setSummaryBusy] = useState("");
   const importInputRef = useRef<HTMLInputElement | null>(null);
 
   // 写正文
@@ -276,6 +285,7 @@ export function ExtraTheatreApp({ onClose }: ExtraAppProps) {
     };
     const fallbackTitle = requirementDraft.trim().replace(/\s+/g, "").slice(0, 14) || `番外 ${formatWhen(new Date().toISOString())}`;
     const work = createExtraWork(characterId, titleDraft.trim() || fallbackTitle, config);
+    if (newMode !== "prose") updateExtraWork(work.id, { mode: newMode });
     setActiveWorkId(work.id);
     setRequirement(requirementDraft.trim());
     setTitleDraft("");
@@ -299,9 +309,12 @@ export function ExtraTheatreApp({ onClose }: ExtraAppProps) {
     try {
       const result = await generateExtraChapter(activeWork, chapters, req, { signal: controller.signal });
       if (!result.content.trim()) throw new Error("模型没有返回内容，请重试。");
-      addExtraChapter(activeWork.id, { requirement: req, content: result.content, model: result.model });
+      const addedChapter = addExtraChapter(activeWork.id, { requirement: req, content: result.content, model: result.model });
       setRequirement("");
       setVersion((v) => v + 1);
+      if (addedChapter.index % 10 === 0) {
+        void triggerSummary(activeWork.id, addedChapter.index);
+      }
       requestAnimationFrame(() => {
         const node = scrollRef.current;
         if (node) node.scrollTop = node.scrollHeight;
@@ -316,6 +329,47 @@ export function ExtraTheatreApp({ onClose }: ExtraAppProps) {
   };
 
   const handleStop = () => abortRef.current?.abort();
+
+  // 每 10 节生成一条滚动摘要；每 100 节再汇总一条大总结（HTML 作品不做）
+  const triggerSummary = async (workId: string, upTo: number) => {
+    try {
+      const workNow = loadExtraWork(workId);
+      if (!workNow || workNow.mode === "html") return;
+      setSummaryBusy("正在整理十节摘要…");
+      const chaptersNow = loadExtraChapters(workId);
+      const tenText = await summarizeExtraChapters(workNow, chaptersNow, "ten");
+      if (tenText) {
+        const fresh = loadExtraWork(workId);
+        if (fresh) {
+          const others = (fresh.summaries || []).filter((item) => !(item.kind === "ten" && item.upTo === upTo));
+          updateExtraWork(workId, {
+            summaries: [...others, { id: `sum_${upTo}_${Date.now()}`, kind: "ten", upTo, content: tenText, createdAt: new Date().toISOString() }],
+          });
+        }
+      }
+      if (upTo % 100 === 0) {
+        setSummaryBusy("正在整理百节大总结…");
+        const fresh = loadExtraWork(workId);
+        if (fresh) {
+          const hundredText = await summarizeExtraChapters(fresh, loadExtraChapters(workId), "hundred");
+          if (hundredText) {
+            const again = loadExtraWork(workId);
+            if (again) {
+              const others = (again.summaries || []).filter((item) => !(item.kind === "hundred" && item.upTo === upTo));
+              updateExtraWork(workId, {
+                summaries: [...others, { id: `sumh_${upTo}_${Date.now()}`, kind: "hundred", upTo, content: hundredText, createdAt: new Date().toISOString() }],
+              });
+            }
+          }
+        }
+      }
+      setVersion((v) => v + 1);
+    } catch (err) {
+      console.warn("[ExtraTheatre] 摘要生成失败（不影响正文）：", err);
+    } finally {
+      setSummaryBusy("");
+    }
+  };
 
   const handleDeleteWork = (workId: string) => {
     deleteExtraWork(workId);
@@ -765,7 +819,33 @@ export function ExtraTheatreApp({ onClose }: ExtraAppProps) {
               />
               {backupNotice ? <div className="extra-hint-text">{backupNotice}</div> : null}
 
+              <div className="extra-field-label">生成模式</div>
+              <div className="extra-mode-row">
+                <button
+                  type="button"
+                  className="extra-mode-chip"
+                  data-active={newMode === "prose" ? "true" : undefined}
+                  onClick={() => setNewMode("prose")}
+                >
+                  正文（纯文字）
+                </button>
+                <button
+                  type="button"
+                  className="extra-mode-chip"
+                  data-active={newMode === "html" ? "true" : undefined}
+                  onClick={() => setNewMode("html")}
+                >
+                  HTML 作品（可交互页面）
+                </button>
+              </div>
+              {newMode === "html" ? (
+                <div className="extra-hint-text">HTML 模式会直接生成一个能点的网页（视觉小说 / 小游戏那种），不走字数补写。</div>
+              ) : null}
+
               <div className="extra-field-label">字数档</div>
+              {newMode === "html" ? (
+                <div className="extra-hint-text">HTML 作品不用选字数档。</div>
+              ) : (
               <div className="extra-tier-grid">
                 {EXTRA_WORD_TIERS.map((item) => (
                   <button
@@ -780,6 +860,7 @@ export function ExtraTheatreApp({ onClose }: ExtraAppProps) {
                   </button>
                 ))}
               </div>
+              )}
 
               <label className="extra-switch-row">
                 <input type="checkbox" checked={autoTopUp} onChange={(event) => setAutoTopUp(event.target.checked)} />
@@ -1111,13 +1192,27 @@ export function ExtraTheatreApp({ onClose }: ExtraAppProps) {
 
   const activeTier = getExtraWordTier(activeWork.config.wordTier);
   const totalChars = chapters.reduce((sum, chapter) => sum + wordCount(chapter.content), 0);
+  const activeTheme = getExtraTheme(activeWork.theme);
+  const themedShellStyle = {
+    "--c-page-body-bg": activeTheme.bg,
+    "--c-panel": activeTheme.panel,
+    "--c-card": activeTheme.panel,
+    "--c-header-bg": activeTheme.panel,
+    "--c-text-title": activeTheme.text,
+    "--c-text": activeTheme.sub,
+    "--c-card-border": activeTheme.border,
+    "--c-input": activeTheme.bg,
+  } as React.CSSProperties;
 
   return (
-    <div className="extra-app-shell">
+    <div className="extra-app-shell" style={themedShellStyle}>
       {header(
         activeWork.title,
         () => { setView("home"); setError(""); },
         <div className="extra-header-actions">
+          <button type="button" className="extra-icon-btn" onClick={() => setThemeOpen(true)} aria-label="美化主题">
+            <Palette size={16} />
+          </button>
           <button type="button" className="extra-icon-btn" onClick={() => toggleWorkFavorite(activeWork)} aria-label="收藏这篇">
             <Star size={16} className={activeWork.favorite ? "extra-star-on" : undefined} />
           </button>
@@ -1133,10 +1228,18 @@ export function ExtraTheatreApp({ onClose }: ExtraAppProps) {
           </div>
           <div className="extra-meta-sub">
             {chapters.length} 节 · 共 {totalChars} 字
-            {activeWork.config.autoTopUp ? " · 自动补足" : ""}
+            {activeWork.mode === "html" ? " · HTML 作品" : ""}
+            {activeWork.mode !== "html" && activeWork.config.autoTopUp ? " · 自动补足" : ""}
             {activeWork.config.memoryEnabled ? " · 带记忆" : ""}
+            {(activeWork.summaries || []).length > 0 ? ` · 摘要 ${(activeWork.summaries || []).length} 条` : ""}
             {activeWork.category ? ` · ${activeWork.category}` : ""}
           </div>
+          {summaryBusy ? <div className="extra-hint-text" style={{ marginTop: 4 }}>{summaryBusy}</div> : null}
+          {(activeWork.summaries || []).length > 0 ? (
+            <button type="button" className="extra-link-btn" style={{ marginTop: 4 }} onClick={() => setSummaryOpen(true)}>
+              查看摘要 / 大总结
+            </button>
+          ) : null}
           {(activeWork.tags || []).length > 0 ? (
             <div className="extra-tag-row">
               {(activeWork.tags || []).map((tag) => (
@@ -1163,7 +1266,16 @@ export function ExtraTheatreApp({ onClose }: ExtraAppProps) {
             {chapter.requirement ? (
               <div className="extra-chapter-req">要求：{chapter.requirement}</div>
             ) : null}
-            <div className="extra-chapter-content">{chapter.content}</div>
+            {activeWork.mode === "html" ? (
+              <iframe
+                className="extra-html-frame"
+                title={`第 ${chapter.index} 节`}
+                sandbox="allow-scripts"
+                srcDoc={chapter.content}
+              />
+            ) : (
+              <div className="extra-chapter-content">{chapter.content}</div>
+            )}
           </div>
         ))}
 
@@ -1200,6 +1312,64 @@ export function ExtraTheatreApp({ onClose }: ExtraAppProps) {
           </button>
         )}
       </div>
+
+      {/* 美化主题 */}
+      {themeOpen ? (
+        <div className="extra-sheet-overlay" onClick={() => setThemeOpen(false)}>
+          <div className="extra-sheet" onClick={(event) => event.stopPropagation()}>
+            <div className="extra-sheet-head">
+              <span>阅读美化主题</span>
+              <button type="button" className="extra-icon-btn" onClick={() => setThemeOpen(false)} aria-label="关闭">
+                <X size={17} />
+              </button>
+            </div>
+            <div className="extra-sheet-body">
+              {EXTRA_READING_THEMES.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  className="extra-wb-row"
+                  data-active={(activeWork.theme || "paper") === item.id ? "true" : undefined}
+                  onClick={() => {
+                    updateExtraWork(activeWork.id, { theme: item.id, updatedAt: activeWork.updatedAt });
+                    setThemeOpen(false);
+                    setVersion((v) => v + 1);
+                  }}
+                >
+                  <span className="extra-theme-swatch" style={{ background: item.bg, borderColor: item.border }}>
+                    <span style={{ background: item.panel, color: item.text }}>Aa</span>
+                  </span>
+                  <span className="extra-wb-name">{item.label}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {/* 摘要 / 大总结 */}
+      {summaryOpen ? (
+        <div className="extra-sheet-overlay" onClick={() => setSummaryOpen(false)}>
+          <div className="extra-sheet" onClick={(event) => event.stopPropagation()}>
+            <div className="extra-sheet-head">
+              <span>摘要 / 大总结</span>
+              <button type="button" className="extra-icon-btn" onClick={() => setSummaryOpen(false)} aria-label="关闭">
+                <X size={17} />
+              </button>
+            </div>
+            <div className="extra-sheet-body">
+              {[...(activeWork.summaries || [])].sort((a, b) => a.upTo - b.upTo).map((summary) => (
+                <div key={summary.id} className="extra-summary-card">
+                  <div className="extra-summary-head">
+                    {summary.kind === "hundred" ? "百节大总结" : "十节摘要"} · 至第 {summary.upTo} 节
+                  </div>
+                  <div className="extra-summary-body">{summary.content}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       {/* 选剧本填入要求 */}
       {scriptPickerOpen ? (

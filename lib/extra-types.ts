@@ -50,6 +50,40 @@ export const DEFAULT_EXTRA_WORK_CONFIG: ExtraWorkConfig = {
   memoryEnabled: true,
 };
 
+export type ExtraGenerationMode = "prose" | "html";
+
+/** 长番外的滚动摘要：kind ten = 每十节一条；kind hundred = 每百节大总结 */
+export type ExtraSummary = {
+  id: string;
+  kind: "ten" | "hundred";
+  /** 覆盖到第几节 */
+  upTo: number;
+  content: string;
+  createdAt: string;
+};
+
+export type ExtraReadingTheme = {
+  id: string;
+  label: string;
+  bg: string;
+  panel: string;
+  text: string;
+  sub: string;
+  border: string;
+};
+
+export const EXTRA_READING_THEMES: ExtraReadingTheme[] = [
+  { id: "paper", label: "纸素笺", bg: "#f4f1ea", panel: "#fffdf8", text: "#3a3b3c", sub: "#8a8578", border: "#e6e0d2" },
+  { id: "plain", label: "简白", bg: "#f2f3f5", panel: "#ffffff", text: "#2b2f36", sub: "#8a8f98", border: "#e3e5e9" },
+  { id: "gufeng", label: "古风宣纸", bg: "#efe6d2", panel: "#faf4e3", text: "#4b3f2e", sub: "#8f7d5c", border: "#dfd2b8" },
+  { id: "pink", label: "庭前落英", bg: "#fbefF2", panel: "#fff7f9", text: "#5a3a45", sub: "#a98a95", border: "#f0d9e0" },
+  { id: "night", label: "夜墨", bg: "#14161c", panel: "#1e222b", text: "#e2ded4", sub: "#8b93a3", border: "#2c323f" },
+];
+
+export function getExtraTheme(id: string | undefined): ExtraReadingTheme {
+  return EXTRA_READING_THEMES.find((theme) => theme.id === id) ?? EXTRA_READING_THEMES[0];
+}
+
 export type ExtraWork = {
   id: string;
   characterId: string;
@@ -57,6 +91,12 @@ export type ExtraWork = {
   category?: string;
   tags?: string[];
   favorite?: boolean;
+  /** 生成模式：正文 / HTML 作品；undefined 视为 prose */
+  mode?: ExtraGenerationMode;
+  /** 阅读美化主题 id */
+  theme?: string;
+  /** 每十节摘要 / 每百节大总结 */
+  summaries?: ExtraSummary[];
   createdAt: string;
   updatedAt: string;
   config: ExtraWorkConfig;
