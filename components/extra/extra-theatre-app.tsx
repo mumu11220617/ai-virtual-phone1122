@@ -6,6 +6,7 @@ import { ArrowLeft, BookOpen, Loader2, Plus, Settings2, Square, Trash2, X } from
 import { Avatar } from "@/components/ui/primitives";
 import { loadCharacters } from "@/lib/character-storage";
 import { loadPresets } from "@/lib/settings-storage";
+import { kvGet, kvSet } from "@/lib/kv-db";
 import {
   addExtraChapter,
   createExtraWork,
@@ -33,6 +34,30 @@ import {
 type ExtraAppProps = { onClose: () => void };
 
 type ExtraView = "home" | "new" | "write";
+
+const EXTRA_UI_STATE_KEY = "ai_phone_extra_theatre_ui_v1";
+
+type SavedExtraUi = {
+  characterId?: string;
+  tier?: ExtraWordTier;
+  autoTopUp?: boolean;
+  memoryEnabled?: boolean;
+  presetId?: string;
+  apiConfigId?: string;
+  worldBookMode?: "follow" | "custom";
+  worldBookIds?: string[];
+  lastWorkId?: string;
+  view?: string;
+};
+
+function readSavedExtraUi(): SavedExtraUi | null {
+  try {
+    const raw = kvGet(EXTRA_UI_STATE_KEY);
+    return raw ? (JSON.parse(raw) as SavedExtraUi) : null;
+  } catch {
+    return null;
+  }
+}
 
 function formatWhen(iso: string): string {
   const date = new Date(iso);
@@ -62,6 +87,7 @@ export function ExtraTheatreApp({ onClose }: ExtraAppProps) {
   const [presetId, setPresetId] = useState<string>("");
   const [promptIds, setPromptIds] = useState<Record<string, boolean>>({});
   const [worldBookIds, setWorldBookIds] = useState<string[]>([]);
+  const [worldBookMode, setWorldBookMode] = useState<"follow" | "custom">("follow");
   const [apiConfigId, setApiConfigId] = useState<string>("");
   const [showPresetEntries, setShowPresetEntries] = useState(false);
 
@@ -90,10 +116,50 @@ export function ExtraTheatreApp({ onClose }: ExtraAppProps) {
   useEffect(() => {
     hydrateExtraStorage().then(() => {
       const list = loadCharacters();
-      if (list.length > 0) setCharacterId((prev) => prev || list[0].id);
+      const saved = readSavedExtraUi();
+      if (saved?.characterId && list.some((item) => item.id === saved.characterId)) {
+        setCharacterId(saved.characterId);
+      } else if (list.length > 0) {
+        setCharacterId(list[0].id);
+      }
+      if (saved?.tier) setTier(saved.tier);
+      if (typeof saved?.autoTopUp === "boolean") setAutoTopUp(saved.autoTopUp);
+      if (typeof saved?.memoryEnabled === "boolean") setMemoryEnabled(saved.memoryEnabled);
+      if (saved?.presetId) setPresetId(saved.presetId);
+      if (saved?.apiConfigId) setApiConfigId(saved.apiConfigId);
+      if (saved?.worldBookMode === "custom" || saved?.worldBookMode === "follow") setWorldBookMode(saved.worldBookMode);
+      if (Array.isArray(saved?.worldBookIds)) setWorldBookIds(saved.worldBookIds);
+      if (saved?.lastWorkId) {
+        const lastWork = loadExtraWork(saved.lastWorkId);
+        if (lastWork) {
+          setActiveWorkId(lastWork.id);
+          setView("write");
+        }
+      } else if (saved?.view === "new") {
+        setView("new");
+      }
       setReady(true);
     });
   }, []);
+
+  // 记住状态：上次角色 / 字数档 / 上次写到哪篇 / 停在哪个页面
+  useEffect(() => {
+    if (!ready) return;
+    try {
+      kvSet(EXTRA_UI_STATE_KEY, JSON.stringify({
+        characterId,
+        tier,
+        autoTopUp,
+        memoryEnabled,
+        presetId,
+        apiConfigId,
+        worldBookMode,
+        worldBookIds,
+        lastWorkId: view === "write" ? activeWorkId : "",
+        view,
+      }));
+    } catch { /* 存不下就算了 */ }
+  }, [ready, characterId, tier, autoTopUp, memoryEnabled, presetId, apiConfigId, worldBookMode, worldBookIds, view, activeWorkId]);
 
   useEffect(() => {
     return () => {
@@ -121,7 +187,7 @@ export function ExtraTheatreApp({ onClose }: ExtraAppProps) {
       presetPromptIds: presetId && Object.keys(promptIds).length > 0
         ? Object.entries(promptIds).filter(([, on]) => on).map(([id]) => id)
         : null,
-      worldBookIds,
+      worldBookIds: worldBookMode === "follow" ? null : worldBookIds,
       apiConfigId: apiConfigId || null,
     };
     const fallbackTitle = requirementDraft.trim().replace(/\s+/g, "").slice(0, 14) || `番外 ${formatWhen(new Date().toISOString())}`;
@@ -370,7 +436,29 @@ export function ExtraTheatreApp({ onClose }: ExtraAppProps) {
               )}
 
               <div className="extra-field-label">世界书</div>
-              {worldBooks.length === 0 ? (
+              <div className="extra-mode-row">
+                <button
+                  type="button"
+                  className="extra-mode-chip"
+                  data-active={worldBookMode === "follow" ? "true" : undefined}
+                  onClick={() => setWorldBookMode("follow")}
+                >
+                  跟随角色「剧情」绑定
+                </button>
+                <button
+                  type="button"
+                  className="extra-mode-chip"
+                  data-active={worldBookMode === "custom" ? "true" : undefined}
+                  onClick={() => setWorldBookMode("custom")}
+                >
+                  自己选（可多选）
+                </button>
+              </div>
+              {worldBookMode === "follow" ? (
+                <div className="extra-hint-text">
+                  用 {characterName(characterId)} 在 设置 → 绑定管理 → 剧情 里勾的那几本世界书。
+                </div>
+              ) : worldBooks.length === 0 ? (
                 <div className="extra-hint-text">还没有世界书。</div>
               ) : (
                 <div className="extra-check-list">

@@ -26,8 +26,8 @@ export type ExtraWorkConfig = {
   presetId?: string | null;
   /** 只勾选预设里的这些条目；null = 按预设本身的启用开关走 */
   presetPromptIds?: string[] | null;
-  /** 选中的世界书（整本）；空数组 = 不带世界书 */
-  worldBookIds?: string[];
+  /** 选中的世界书（整本）；null/undefined = 跟随角色「剧情」绑定的世界书；[] = 不带世界书 */
+  worldBookIds?: string[] | null;
   /** 只读这些世界书条目（key: worldBookId → uid[]）；没配的书记为整本 */
   worldBookEntryIds?: Record<string, string[]> | null;
   /** 独立 API；null = 用角色「剧情」绑定的 API */
@@ -42,7 +42,7 @@ export type ExtraWorkConfig = {
 export const DEFAULT_EXTRA_WORK_CONFIG: ExtraWorkConfig = {
   presetId: null,
   presetPromptIds: null,
-  worldBookIds: [],
+  worldBookIds: null,
   worldBookEntryIds: null,
   apiConfigId: null,
   wordTier: "5k",

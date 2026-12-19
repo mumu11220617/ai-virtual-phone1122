@@ -70,8 +70,14 @@ function resolveExtraPreset(characterId: string, presetId: string | null | undef
 }
 
 function resolveExtraWorldBooks(work: ExtraWork): WorldBookConfig[] {
-  const ids = work.config.worldBookIds || [];
-  if (ids.length === 0) return [];
+  let ids = work.config.worldBookIds;
+  if (ids == null) {
+    // 没单独选 → 跟随角色「剧情」绑定里的世界书
+    const bindings = loadBindingConfig();
+    const slot = resolveBinding(bindings, work.characterId, "story");
+    ids = slot.worldBookIds || [];
+  }
+  if (!Array.isArray(ids) || ids.length === 0) return [];
   const all = loadWorldBooks();
   return ids
     .map((id) => all.find((book) => book.id === id))
