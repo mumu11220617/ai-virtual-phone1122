@@ -25,6 +25,7 @@ type ImageGenerationRequest = {
   size?: string;
   quality?: string;
   referenceImageDataUrl?: string;
+  userReferenceImageDataUrl?: string;
   // NovelAI 专属参数
   negativePrompt?: string;
   steps?: number;
@@ -301,7 +302,10 @@ async function runImageGeneration(input: ImageGenerationRequest): Promise<{ stat
     const baseUrl = input.baseUrl?.trim();
     const model = input.model?.trim();
     const prompt = input.prompt?.trim();
-    const hasReference = Boolean(input.referenceImageDataUrl?.trim());
+    const referenceUrls = [input.referenceImageDataUrl, input.userReferenceImageDataUrl]
+      .map((value) => (value || "").trim())
+      .filter(Boolean);
+    const hasReference = referenceUrls.length > 0;
 
     if (!apiKey) return { status: 400, body: { error: "缺少 API Key" } };
     if (!baseUrl) return { status: 400, body: { error: "缺少 Base URL" } };
@@ -313,14 +317,19 @@ async function runImageGeneration(input: ImageGenerationRequest): Promise<{ stat
     let body: BodyInit;
 
     if (hasReference) {
-      const converted = dataUrlToBlob(input.referenceImageDataUrl || "");
-      if (!converted) return { status: 400, body: { error: "参考图格式无效" } };
       const form = new FormData();
       form.set("model", model);
       form.set("prompt", prompt);
       if (input.size && input.size !== "auto") form.set("size", input.size);
       if (input.quality && input.quality !== "auto") form.set("quality", input.quality);
-      form.append("image", converted.blob, `reference.${converted.mimeType.split("/")[1] || "png"}`);
+      const convertedList = referenceUrls.map((url) => dataUrlToBlob(url));
+      if (convertedList.some((item) => !item)) return { status: 400, body: { error: "参考图格式无效" } };
+      const items = convertedList as { blob: Blob; mimeType: string }[];
+      items.forEach((item, index) => {
+        const suffix = items.length > 1 ? `-${index + 1}` : "";
+        const fieldName = items.length > 1 ? "image[]" : "image";
+        form.append(fieldName, item.blob, `reference${suffix}.${item.mimeType.split("/")[1] || "png"}`);
+      });
       body = form;
     } else {
       headers["Content-Type"] = "application/json";

@@ -21,6 +21,7 @@ export type ImageGenerationResult = {
   mimeType: string;
   prompt: string;
   usedReferenceImage: boolean;
+  usedUserReferenceImage?: boolean;
   revisedPrompt?: string;
 };
 
@@ -119,6 +120,23 @@ async function normalizeReferenceImageForEdit(dataUrl: string): Promise<string> 
 function imageExtension(mimeType: string): string {
   const subtype = mimeType.split("/")[1] || "png";
   return subtype.replace("jpeg", "jpg");
+}
+
+function appendReferenceImagesToForm(form: FormData, dataUrls: string[]): void {
+  const convertedList = dataUrls.map((dataUrl) => dataUrlToBlob(dataUrl));
+  if (convertedList.some((item) => !item)) throw new Error("参考图格式无效");
+  const items = convertedList as { blob: Blob; mimeType: string }[];
+  items.forEach((item, index) => {
+    const suffix = items.length > 1 ? `-${index + 1}` : "";
+    const fieldName = items.length > 1 ? "image[]" : "image";
+    form.append(fieldName, item.blob, `reference${suffix}.${imageExtension(item.mimeType)}`);
+  });
+}
+
+function buildReferenceImageNote(hasCharacterReference: boolean): string {
+  return hasCharacterReference
+    ? "参考图顺序说明：第 1 张是角色参考图（只对应角色本人），第 2 张是用户参考图（只对应用户本人）。请让角色的脸跟随角色参考图、用户的脸跟随用户参考图，两张脸不要混合、交换或互相替换。"
+    : "参考图说明：第 1 张是用户参考图（用户本人）。请保持用户参考图中的面部身份、五官、发型与年龄感一致，不要生成另一个陌生人物。";
 }
 
 function normalizeBaseUrl(baseUrl: string): string {
@@ -324,27 +342,27 @@ async function generateImageDirect(params: {
   settings: ImageGenerationSettings;
   prompt: string;
   referenceImageDataUrl: string | null;
+  userReferenceImageDataUrl?: string | null;
   signal?: AbortSignal;
   /** 走通用代理:请求发往代理地址,真实上游放进 x-upstream-base-url 头 */
   proxyBaseUrl?: string;
 }): Promise<ImageGenerationApiResponse> {
-  const { settings, prompt, referenceImageDataUrl, signal, proxyBaseUrl } = params;
+  const { settings, prompt, referenceImageDataUrl, userReferenceImageDataUrl, signal, proxyBaseUrl } = params;
   throwIfAborted(signal);
-  const hasReference = Boolean(referenceImageDataUrl);
+  const referenceUrls = [referenceImageDataUrl, userReferenceImageDataUrl].filter((value): value is string => Boolean(value));
+  const hasReference = referenceUrls.length > 0;
   const url = buildImageUrl(proxyBaseUrl || settings.baseUrl, hasReference ? "edits" : "generations");
   const headers: Record<string, string> = { Authorization: `Bearer ${settings.apiKey}` };
   if (proxyBaseUrl) headers["x-upstream-base-url"] = normalizeBaseUrl(settings.baseUrl);
   let body: BodyInit;
 
   if (hasReference) {
-    const converted = dataUrlToBlob(referenceImageDataUrl || "");
-    if (!converted) throw new Error("参考图格式无效");
     const form = new FormData();
     form.set("model", settings.model);
     form.set("prompt", prompt);
     if (settings.size && settings.size !== "auto") form.set("size", settings.size);
     if (settings.quality && settings.quality !== "auto") form.set("quality", settings.quality);
-    form.append("image", converted.blob, `reference.${imageExtension(converted.mimeType)}`);
+    appendReferenceImagesToForm(form, referenceUrls);
     body = form;
   } else {
     headers["Content-Type"] = "application/json";
@@ -392,6 +410,7 @@ async function generateImageViaServerOrProxy(params: {
   settings: ImageGenerationSettings;
   prompt: string;
   referenceImageDataUrl: string | null;
+  userReferenceImageDataUrl?: string | null;
   signal?: AbortSignal;
 }): Promise<ImageGenerationApiResponse> {
   if (IMAGE_GEN_PROXY_URL) {
@@ -414,9 +433,10 @@ async function generateImageViaServer(params: {
   settings: ImageGenerationSettings;
   prompt: string;
   referenceImageDataUrl: string | null;
+  userReferenceImageDataUrl?: string | null;
   signal?: AbortSignal;
 }): Promise<ImageGenerationApiResponse> {
-  const { settings, prompt, referenceImageDataUrl, signal } = params;
+  const { settings, prompt, referenceImageDataUrl, userReferenceImageDataUrl, signal } = params;
   throwIfAborted(signal);
   // 防"无限卡住":函数被平台中途击杀时流可能既不关闭也不报错。
   // 总超时 360s + 断流检测(心跳每 3s 一个字节,超过 25s 没有任何字节视为断流)。
@@ -439,6 +459,7 @@ async function generateImageViaServer(params: {
         size: settings.size,
         quality: settings.quality,
         referenceImageDataUrl: referenceImageDataUrl || undefined,
+        userReferenceImageDataUrl: userReferenceImageDataUrl || undefined,
       }),
     });
     throwIfAborted(signal);
@@ -722,6 +743,7 @@ export async function generateImageFromConfiguredApi(params: {
   description: string;
   characterId?: string;
   useReferenceImage?: boolean;
+  userReferenceImageDataUrl?: string;
   settings?: ImageGenerationSettings;
   signal?: AbortSignal;
 }): Promise<ImageGenerationResult | null> {
@@ -782,11 +804,19 @@ export async function generateImageFromConfiguredApi(params: {
     ? await normalizeReferenceImageForEdit(rawReferenceImageDataUrl)
     : null;
   throwIfAborted(params.signal);
-  const prompt = mergePrompt(description, openaiSettings.extraPrompt);
+  const rawUserReference = params.userReferenceImageDataUrl?.trim() || "";
+  const userReferenceImageDataUrl = rawUserReference
+    ? await normalizeReferenceImageForEdit(rawUserReference)
+    : null;
+  throwIfAborted(params.signal);
+  let prompt = mergePrompt(description, openaiSettings.extraPrompt);
+  if (userReferenceImageDataUrl) {
+    prompt = `${prompt}\n${buildReferenceImageNote(Boolean(referenceImageDataUrl))}`;
+  }
 
   const data = openaiSettings.requestMode === "direct"
-    ? await generateImageDirect({ settings: openaiSettings, prompt, referenceImageDataUrl, signal: params.signal })
-    : await generateImageViaServerOrProxy({ settings: openaiSettings, prompt, referenceImageDataUrl, signal: params.signal });
+    ? await generateImageDirect({ settings: openaiSettings, prompt, referenceImageDataUrl, userReferenceImageDataUrl, signal: params.signal })
+    : await generateImageViaServerOrProxy({ settings: openaiSettings, prompt, referenceImageDataUrl, userReferenceImageDataUrl, signal: params.signal });
 
   throwIfAborted(params.signal);
   const mimeType = data.mimeType || "image/png";
@@ -801,6 +831,7 @@ export async function generateImageFromConfiguredApi(params: {
     mimeType,
     prompt,
     usedReferenceImage: Boolean(referenceImageDataUrl),
+    usedUserReferenceImage: Boolean(userReferenceImageDataUrl),
     revisedPrompt: data.revisedPrompt,
   };
 }

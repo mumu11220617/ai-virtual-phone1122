@@ -64,6 +64,7 @@ import {
 import type { ApiConfig, VoiceApiConfig, WorldBookConfig, WorldBookEntry } from "./settings-types";
 import { createSTTSession } from "./stt-service";
 import { generateImageFromConfiguredApi } from "./image-generation-service";
+import { isMediaStoreRef, loadMediaBlob } from "./media-cache-storage";
 import { getThemeAssetDataUrl, saveThemeAssetFromBlob } from "./theme-storage";
 import type { ThemeAssetType } from "./theme-types";
 import { synthesizeSpeech } from "./tts-service";
@@ -1373,10 +1374,41 @@ export async function generateCustomAppImage(app: InstalledCustomApp, record: Re
   const characterId = cleanText(record.characterId, 160) || undefined;
   const useReferenceImage = record.useReferenceImage === true;
   const timeoutMs = optionalCustomAppTimeoutMs(record.timeoutMs);
+
+  // 用户参考图（可选）：自定义 App 先 media.put 存进自己媒体库，再把引用传进来
+  const userReferenceImageRef = cleanText(record.userReferenceImageRef, 500);
+  let userReferenceImageDataUrl: string | undefined;
+  let userReferenceImageStatus = "not_requested";
+  let userReferenceImageMessage = "";
+  if (userReferenceImageRef) {
+    userReferenceImageStatus = "fallback_prompt";
+    try {
+      if (!isMediaStoreRef(userReferenceImageRef)) throw new Error("不是有效的 media-store 引用");
+      const refRows = readCustomAppCollection(app.id, "__media_refs");
+      if (!refRows.some(row => String(row.id) === userReferenceImageRef)) {
+        throw new Error("只能读取本 App 保存的参考图");
+      }
+      const media = await loadMediaBlob(userReferenceImageRef);
+      if (!media) throw new Error("参考图文件不存在");
+      if (!/^image\//i.test(media.mimeType || "")) throw new Error("参考图不是图片");
+      userReferenceImageDataUrl = await blobToDataUrl(media.blob);
+      userReferenceImageStatus = "embedded";
+    } catch (error) {
+      userReferenceImageStatus = "fallback_prompt";
+      userReferenceImageMessage = error instanceof Error ? error.message : String(error);
+    }
+  }
+
   const result = await withOptionalCustomAppTimeout(timeoutMs, "ai.generateImage", signal => (
-    generateImageFromConfiguredApi({ description, characterId, useReferenceImage, signal })
+    generateImageFromConfiguredApi({ description, characterId, useReferenceImage, userReferenceImageDataUrl, signal })
   ));
   if (!result) throw new Error("生图功能未配置或未启用，请先在小手机设置里配置生图 API。");
+  const usedUserReferenceImage = Boolean(result.usedUserReferenceImage);
+  if (usedUserReferenceImage) {
+    userReferenceImageStatus = "embedded";
+  } else if (userReferenceImageRef && !userReferenceImageMessage) {
+    userReferenceImageStatus = "fallback_prompt";
+  }
   return {
     ok: true,
     dataUrl: result.dataUrl,
@@ -1384,6 +1416,10 @@ export async function generateCustomAppImage(app: InstalledCustomApp, record: Re
     prompt: result.prompt,
     revisedPrompt: result.revisedPrompt,
     usedReferenceImage: result.usedReferenceImage,
+    usedCharacterReferenceImage: result.usedReferenceImage,
+    usedUserReferenceImage,
+    userReferenceImageStatus,
+    userReferenceImageMessage,
   };
 }
 
