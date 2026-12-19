@@ -11,6 +11,9 @@ import type { ApiConfig, PresetConfig, WorldBookConfig } from "./settings-types"
 import { assemblePromptPayload, type LLMMessage } from "./llm-prompt-assembler";
 import { sendLLMRequestPreferStream, ChatEngineError } from "./chat-engine";
 import { loadMemoryConfig } from "./memory-storage";
+import { prepareShortTermContext } from "./short-term-assembler";
+import { buildCalendarScheduleMarker, getCurrentCalendarScheduleForPrompt } from "./calendar-storage";
+import { getWeekStartIso } from "./calendar-utils";
 import { retrieveCoreMemoriesForPrompt, retrieveMemoriesForPrompt } from "./memory-service";
 import { formatCoreMemories, formatLongTermMemories } from "./memory-injector";
 import type { ChatMessage } from "./chat-storage";
@@ -61,7 +64,8 @@ function resolveExtraPreset(characterId: string, presetId: string | null | undef
     if (chosen) return chosen;
   }
   const bindings = loadBindingConfig();
-  const slot = resolveBinding(bindings, characterId, "story");
+  // 「跟随角色」= 用角色绑定（全局默认 + 角色默认），而不是某个 App 的覆盖
+  const slot = resolveBinding(bindings, characterId);
   if (slot.presetId) {
     const bound = presets.find((preset) => preset.id === slot.presetId);
     if (bound) return bound;
@@ -74,7 +78,7 @@ function resolveExtraWorldBooks(work: ExtraWork): WorldBookConfig[] {
   if (ids == null) {
     // 没单独选 → 跟随角色「剧情」绑定里的世界书
     const bindings = loadBindingConfig();
-    const slot = resolveBinding(bindings, work.characterId, "story");
+    const slot = resolveBinding(bindings, work.characterId);
     ids = slot.worldBookIds || [];
   }
   if (!Array.isArray(ids) || ids.length === 0) return [];
@@ -92,7 +96,7 @@ function resolveExtraApi(characterId: string, apiConfigId: string | null | undef
     if (chosen) return chosen;
   }
   const bindings = loadBindingConfig();
-  const slot = resolveBinding(bindings, characterId, "story");
+  const slot = resolveBinding(bindings, characterId);
   const bound = slot.apiConfigId ? apis.find((config) => config.id === slot.apiConfigId) : null;
   if (bound) return bound;
   const character = resolveCharacter(characterId);
@@ -237,9 +241,15 @@ async function buildExtraMessages(
   }
 
   const history = toHistoryMessages(work, chapters);
+  const { recentBlocks, truncatedHistory, wbActivationContext, unifiedRecentItems } = prepareShortTermContext(
+    work.characterId,
+    "story",
+    { userName: userIdentity?.name ?? "用户", history }
+  );
+  const now = new Date();
   const messages: LLMMessage[] = assemblePromptPayload({
     character,
-    history,
+    history: truncatedHistory,
     preset,
     worldBooks,
     regexes: [],
@@ -248,6 +258,11 @@ async function buildExtraMessages(
     appTags: ["story"],
     coreMemories,
     longTermMemories,
+    worldBookActivationContext: wbActivationContext,
+    recentBlocks,
+    unifiedRecentItems,
+    scheduleSummary: buildCalendarScheduleMarker("character", work.characterId, getWeekStartIso(now)),
+    currentSchedule: getCurrentCalendarScheduleForPrompt("character", work.characterId, now),
     activateAllWorldBooks: true,
   });
 

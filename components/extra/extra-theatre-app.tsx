@@ -148,6 +148,14 @@ export function ExtraTheatreApp({ onClose, initialCharacterId }: ExtraAppProps) 
   const [themeOpen, setThemeOpen] = useState(false);
   const [summaryOpen, setSummaryOpen] = useState(false);
   const [summaryBusy, setSummaryBusy] = useState("");
+
+  // 删除确认弹窗（怕手滑）
+  const [confirmAction, setConfirmAction] = useState<{
+    title: string;
+    message?: string;
+    confirmLabel?: string;
+    onConfirm: () => void;
+  } | null>(null);
   const importInputRef = useRef<HTMLInputElement | null>(null);
 
   // 写正文
@@ -162,10 +170,10 @@ export function ExtraTheatreApp({ onClose, initialCharacterId }: ExtraAppProps) 
   const apiOptions = useMemo(() => listExtraApiOptions(), []);
   const presetDetail = useMemo(() => loadPresets().find((preset) => preset.id === presetId) || null, [presetId]);
 
-  const works = useMemo(() => (version >= 0 ? loadExtraWorks() : []), [version]);
-  const scripts = useMemo(() => (version >= 0 ? loadExtraScripts() : []), [version]);
-  const activeWork = useMemo(() => (activeWorkId ? loadExtraWork(activeWorkId) : null), [activeWorkId, version]);
-  const chapters = useMemo(() => (activeWorkId ? loadExtraChapters(activeWorkId) : []), [activeWorkId, version]);
+  const works = useMemo(() => (ready ? loadExtraWorks() : []), [version, ready]);
+  const scripts = useMemo(() => (ready ? loadExtraScripts() : []), [version, ready]);
+  const activeWork = useMemo(() => (activeWorkId && ready ? loadExtraWork(activeWorkId) : null), [activeWorkId, version, ready]);
+  const chapters = useMemo(() => (activeWorkId && ready ? loadExtraChapters(activeWorkId) : []), [activeWorkId, version, ready]);
 
   useEffect(() => {
     hydrateExtraStorage().then(() => {
@@ -549,6 +557,38 @@ export function ExtraTheatreApp({ onClose, initialCharacterId }: ExtraAppProps) 
     </div>
   );
 
+  const confirmSheet = confirmAction ? (
+    <div className="extra-sheet-overlay" style={{ zIndex: 90 }} onClick={() => setConfirmAction(null)}>
+      <div className="extra-sheet" onClick={(event) => event.stopPropagation()}>
+        <div className="extra-sheet-head">
+          <span>{confirmAction.title}</span>
+          <button type="button" className="extra-icon-btn" onClick={() => setConfirmAction(null)} aria-label="关闭">
+            <X size={17} />
+          </button>
+        </div>
+        <div className="extra-sheet-body">
+          {confirmAction.message ? (
+            <div className="extra-hint-text" style={{ whiteSpace: "pre-wrap", lineHeight: 1.7 }}>{confirmAction.message}</div>
+          ) : null}
+          <div className="extra-sheet-actions">
+            <button type="button" className="extra-filter-chip" onClick={() => setConfirmAction(null)}>取消</button>
+            <button
+              type="button"
+              className="extra-danger-btn"
+              onClick={() => {
+                const run = confirmAction.onConfirm;
+                setConfirmAction(null);
+                run();
+              }}
+            >
+              {confirmAction.confirmLabel || "确认删除"}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  ) : null;
+
   // ── 首页：番外列表（搜索 / 分类 / 收藏）──
   if (view === "home") {
     return (
@@ -672,7 +712,12 @@ export function ExtraTheatreApp({ onClose, initialCharacterId }: ExtraAppProps) 
                       type="button"
                       className="extra-work-act"
                       aria-label="删除这篇番外"
-                      onClick={() => handleDeleteWork(work.id)}
+                      onClick={() => setConfirmAction({
+                        title: "删除这篇番外？",
+                        message: `《${work.title}》和它的 ${workChapters.length} 节内容都会被删掉，删了就找不回来了。`,
+                        confirmLabel: "删除这篇",
+                        onConfirm: () => handleDeleteWork(work.id),
+                      })}
                     >
                       <Trash2 size={15} />
                     </button>
@@ -682,6 +727,7 @@ export function ExtraTheatreApp({ onClose, initialCharacterId }: ExtraAppProps) 
             })
           )}
         </div>
+        {confirmSheet}
       </div>
     );
   }
@@ -777,7 +823,12 @@ export function ExtraTheatreApp({ onClose, initialCharacterId }: ExtraAppProps) 
                 <input className="extra-input" value={scriptTags} onChange={(event) => setScriptTags(event.target.value)} placeholder="比如：现代，甜，重逢" />
                 <div className="extra-sheet-actions">
                   {editingScriptId !== "__new__" ? (
-                    <button type="button" className="extra-danger-btn" onClick={() => removeScript(editingScriptId)}>
+                    <button type="button" className="extra-danger-btn" onClick={() => setConfirmAction({
+                      title: "删除这本剧本？",
+                      message: `《${scriptTitle || "未命名剧本"}》删掉就找不回来了。`,
+                      confirmLabel: "删除剧本",
+                      onConfirm: () => removeScript(editingScriptId),
+                    })}>
                       删除
                     </button>
                   ) : null}
@@ -789,6 +840,7 @@ export function ExtraTheatreApp({ onClose, initialCharacterId }: ExtraAppProps) 
             </div>
           </div>
         ) : null}
+        {confirmSheet}
       </div>
     );
   }
@@ -893,10 +945,10 @@ export function ExtraTheatreApp({ onClose, initialCharacterId }: ExtraAppProps) 
               </label>
               <label className="extra-switch-row">
                 <input type="checkbox" checked={memoryEnabled} onChange={(event) => setMemoryEnabled(event.target.checked)} />
-                <span>带上 float 的记忆（核心 + 长期）</span>
+                <span>带上 float 的记忆（核心 + 长期 + 短期事件）</span>
               </label>
 
-              <div className="extra-field-label">预设（跟着角色「剧情」绑定也行）</div>
+              <div className="extra-field-label">预设（默认跟随角色绑定）</div>
               <select
                 className="extra-select"
                 value={presetId}
@@ -907,7 +959,7 @@ export function ExtraTheatreApp({ onClose, initialCharacterId }: ExtraAppProps) 
                   setShowPresetEntries(false);
                 }}
               >
-                <option value="">跟随角色「剧情」绑定</option>
+                <option value="">跟随角色绑定（角色自己的预设）</option>
                 {presets.map((preset) => (
                   <option key={preset.id} value={preset.id}>{preset.name}（{preset.promptCount} 条）</option>
                 ))}
@@ -956,7 +1008,7 @@ export function ExtraTheatreApp({ onClose, initialCharacterId }: ExtraAppProps) 
                   data-active={worldBookMode === "follow" ? "true" : undefined}
                   onClick={() => setWorldBookMode("follow")}
                 >
-                  跟随角色「剧情」绑定
+                  跟随角色绑定
                 </button>
                 <button
                   type="button"
@@ -973,7 +1025,7 @@ export function ExtraTheatreApp({ onClose, initialCharacterId }: ExtraAppProps) 
               </div>
               {worldBookMode === "follow" ? (
                 <div className="extra-hint-text">
-                  用 {characterName(characterId)} 在 设置 → 绑定管理 → 剧情 里勾的那几本世界书。
+                  用 {characterName(characterId)} 这个角色绑定的世界书（设置 → 绑定管理 里角色默认/全局默认）。
                 </div>
               ) : (
                 <button type="button" className="extra-select-book-btn" onClick={() => { setWbDraft(worldBookIds); setWbModalOpen(true); }}>
@@ -982,9 +1034,9 @@ export function ExtraTheatreApp({ onClose, initialCharacterId }: ExtraAppProps) 
                 </button>
               )}
 
-              <div className="extra-field-label">API（默认用角色「剧情」绑定的那个）</div>
+              <div className="extra-field-label">API（默认跟随角色绑定）</div>
               <select className="extra-select" value={apiConfigId} onChange={(event) => setApiConfigId(event.target.value)}>
-                <option value="">跟随角色「剧情」绑定</option>
+                <option value="">跟随角色绑定</option>
                 {apiOptions.map((api) => (
                   <option key={api.id} value={api.id}>{api.name}{api.model ? ` · ${api.model}` : ""}</option>
                 ))}
@@ -1283,7 +1335,12 @@ export function ExtraTheatreApp({ onClose, initialCharacterId }: ExtraAppProps) 
                 type="button"
                 className="extra-chapter-del"
                 aria-label="删除这一节"
-                onClick={() => { deleteExtraChapter(chapter.id); setVersion((v) => v + 1); }}
+                onClick={() => setConfirmAction({
+                  title: "删除这一节？",
+                  message: `第 ${chapter.index} 节的正文（约 ${wordCount(chapter.content)} 字）会被删掉，删了就找不回来了。`,
+                  confirmLabel: "删除这一节",
+                  onConfirm: () => { deleteExtraChapter(chapter.id); setVersion((v) => v + 1); },
+                })}
               >
                 <X size={13} />
               </button>
@@ -1481,7 +1538,12 @@ export function ExtraTheatreApp({ onClose, initialCharacterId }: ExtraAppProps) 
                 <span>收藏这篇（★）</span>
               </label>
               <div className="extra-sheet-actions">
-                <button type="button" className="extra-danger-btn" onClick={() => handleDeleteWork(editingWorkId)}>
+                <button type="button" className="extra-danger-btn" onClick={() => setConfirmAction({
+                  title: "删除这篇番外？",
+                  message: "整篇番外和它的所有章节都会被删掉，删了就找不回来了。",
+                  confirmLabel: "删除这篇",
+                  onConfirm: () => handleDeleteWork(editingWorkId),
+                })}>
                   删除
                 </button>
                 <button type="button" className="extra-primary-btn extra-sheet-confirm" onClick={saveEditWork}>
@@ -1492,6 +1554,7 @@ export function ExtraTheatreApp({ onClose, initialCharacterId }: ExtraAppProps) 
           </div>
         </div>
       ) : null}
+      {confirmSheet}
     </div>
   );
 }
