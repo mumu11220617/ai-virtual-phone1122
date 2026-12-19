@@ -77,6 +77,9 @@ export const PAGE_2_DEFAULT: IconId[] = [
 // 第三页默认图标：右半边 2×2 排布（左半边留给日历组件），位置见 createDefaultDesktopIconLayout
 export const PAGE_3_DEFAULT: IconId[] = ["worldbuilder", "qa", "resource_hub", "realitybridge", "mixology", "wedding"];
 
+// 第四页默认图标：以后新加的内置 App 都放这一页（别再往第三页挤了）
+export const PAGE_4_DEFAULT: IconId[] = ["extra_theatre"];
+
 export const DOCK_DEFAULT: IconId[] = ["settings", "theme", "resources", "characters"];
 
 export const ICONS: Record<IconId, IconMeta> = {

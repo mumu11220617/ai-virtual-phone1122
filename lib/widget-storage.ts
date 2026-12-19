@@ -1,5 +1,5 @@
 import type { IconId, IconPosition } from "@/lib/desktop-config";
-import { PAGE_1_DEFAULT, PAGE_2_DEFAULT } from "@/lib/desktop-config";
+import { PAGE_1_DEFAULT, PAGE_2_DEFAULT, PAGE_4_DEFAULT } from "@/lib/desktop-config";
 import {
   GRID_COLS,
   GRID_ROWS,
@@ -172,5 +172,6 @@ export function removeWidget(widgets: WidgetInstance[], widgetId: string): Widge
 export function getDefaultPageIcons(page: number): IconId[] {
   if (page === 1) return [...PAGE_1_DEFAULT];
   if (page === 2) return [...PAGE_2_DEFAULT];
+  if (page === 4) return [...PAGE_4_DEFAULT];
   return [];
 }
