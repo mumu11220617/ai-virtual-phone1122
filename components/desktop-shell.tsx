@@ -2441,6 +2441,7 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#121110;color:rgb
   const [customAppLaunchContext, setCustomAppLaunchContext] = useState<CustomAppLaunchState | null>(null);
   const [appMarketLaunchContext, setAppMarketLaunchContext] = useState<Record<string, unknown> | null>(null);
   const [weddingInitialCharId, setWeddingInitialCharId] = useState<string | null>(null);
+  const [extraTheatreInitialCharId, setExtraTheatreInitialCharId] = useState<string | null>(null);
   useEffect(() => {
     const handler = (e: Event) => {
       const detail = (e as CustomEvent).detail;
@@ -2467,6 +2468,11 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#121110;color:rgb
         setAppMarketLaunchContext(nextAppId === "appmarket" ? launchContextRecord : null);
         setWeddingInitialCharId(
           nextAppId === "wedding" && typeof detail.characterId === "string" && detail.characterId
+            ? detail.characterId
+            : null,
+        );
+        setExtraTheatreInitialCharId(
+          nextAppId === "extra_theatre" && typeof detail.characterId === "string" && detail.characterId
             ? detail.characterId
             : null,
         );
@@ -4473,7 +4479,7 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#121110;color:rgb
     }
 
     if (activeApp === "extra_theatre") {
-      return <ExtraTheatreApp onClose={() => setActiveApp(null)} />;
+      return <ExtraTheatreApp onClose={() => setActiveApp(null)} initialCharacterId={extraTheatreInitialCharId} />;
     }
 
     if (activeApp === "xhs_free_roam") {

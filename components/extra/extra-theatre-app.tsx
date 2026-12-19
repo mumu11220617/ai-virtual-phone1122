@@ -43,7 +43,7 @@ import {
   type ExtraWorkConfig,
 } from "@/lib/extra-types";
 
-type ExtraAppProps = { onClose: () => void };
+type ExtraAppProps = { onClose: () => void; initialCharacterId?: string | null };
 
 type ExtraView = "home" | "new" | "write" | "scripts" | "backup";
 
@@ -86,7 +86,7 @@ function parseTags(text: string): string[] {
   return text.split(/[,，、\s]+/).map((tag) => tag.trim()).filter(Boolean);
 }
 
-export function ExtraTheatreApp({ onClose }: ExtraAppProps) {
+export function ExtraTheatreApp({ onClose, initialCharacterId }: ExtraAppProps) {
   const [ready, setReady] = useState(false);
   const [view, setView] = useState<ExtraView>("home");
   const [version, setVersion] = useState(0);
@@ -171,6 +171,13 @@ export function ExtraTheatreApp({ onClose }: ExtraAppProps) {
     hydrateExtraStorage().then(() => {
       const list = loadCharacters();
       const saved = readSavedExtraUi();
+      if (initialCharacterId && list.some((item) => item.id === initialCharacterId)) {
+        // 从角色聊天页的 ＋ 进来：直接带这个角色去「新建番外」
+        setCharacterId(initialCharacterId);
+        setView("new");
+        setReady(true);
+        return;
+      }
       if (saved?.characterId && list.some((item) => item.id === saved.characterId)) {
         setCharacterId(saved.characterId);
       } else if (list.length > 0) {

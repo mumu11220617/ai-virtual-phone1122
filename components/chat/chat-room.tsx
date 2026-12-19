@@ -752,6 +752,13 @@ const ChatTextInputBar = memo(forwardRef<ChatTextInputHandle, {
                 onClosePanels();
                 window.dispatchEvent(new CustomEvent("open-app", { detail: { appId: "wedding", characterId } }));
             },
+        }, {
+            icon: <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--c-text)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M4 4h16v13H4z" /><path d="M4 9h16" /><path d="M9 19l3-2 3 2" /><circle cx="9" cy="13" r="1.3" /><circle cx="15" cy="13" r="1.3" /></svg>,
+            label: "番外小剧场",
+            onClick: () => {
+                onClosePanels();
+                window.dispatchEvent(new CustomEvent("open-app", { detail: { appId: "extra_theatre", characterId } }));
+            },
         }]),
         ...customPlusActions.map(action => ({
             icon: action.appIconDataUrl
