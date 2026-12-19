@@ -201,3 +201,84 @@ export function deleteExtraScript(scriptId: string): void {
   _scriptsCache = _scriptsCache.filter((script) => script.id !== scriptId);
   extraDb.scripts.delete(scriptId).catch(() => undefined);
 }
+
+
+// ── 导出 / 导入（完整备份用）──
+
+export type ExtraLibrarySnapshot = {
+  works: ExtraWork[];
+  chapters: ExtraChapter[];
+  scripts: ExtraScript[];
+};
+
+export function exportExtraLibrary(): ExtraLibrarySnapshot {
+  return {
+    works: _worksCache.map((work) => ({ ...work, config: { ...work.config } })),
+    chapters: _chaptersCache.map((chapter) => ({ ...chapter })),
+    scripts: _scriptsCache.map((script) => ({ ...script })),
+  };
+}
+
+/** 导入一份快照：overwrite=true 先清空现有资料再写入；否则按 id 合并（同 id 保留现有） */
+export function importExtraLibrary(
+  snapshot: Partial<ExtraLibrarySnapshot>,
+  options?: { overwrite?: boolean }
+): { works: number; chapters: number; scripts: number } {
+  const overwrite = Boolean(options?.overwrite);
+  const incomingWorks = normalizeWorks(Array.isArray(snapshot.works) ? snapshot.works : []).items;
+  const incomingChapters = (Array.isArray(snapshot.chapters) ? snapshot.chapters : []).filter(
+    (chapter) => chapter && chapter.id && chapter.workId
+  );
+  const incomingScripts = (Array.isArray(snapshot.scripts) ? snapshot.scripts : []).filter(
+    (script) => script && script.id && typeof script.content === "string"
+  );
+
+  if (overwrite) {
+    _worksCache = [];
+    _chaptersCache = [];
+    _scriptsCache = [];
+    extraDb.works.clear().catch(() => undefined);
+    extraDb.chapters.clear().catch(() => undefined);
+    extraDb.scripts.clear().catch(() => undefined);
+  }
+
+  let worksAdded = 0;
+  const workIds = new Set(_worksCache.map((work) => work.id));
+  for (const work of incomingWorks) {
+    if (workIds.has(work.id)) continue;
+    workIds.add(work.id);
+    _worksCache.unshift(work);
+    worksAdded += 1;
+  }
+
+  let chaptersAdded = 0;
+  const chapterIds = new Set(_chaptersCache.map((chapter) => chapter.id));
+  for (const chapter of incomingChapters) {
+    if (chapterIds.has(chapter.id)) continue;
+    chapterIds.add(chapter.id);
+    _chaptersCache.push(chapter);
+    chaptersAdded += 1;
+  }
+
+  let scriptsAdded = 0;
+  const scriptIds = new Set(_scriptsCache.map((script) => script.id));
+  for (const script of incomingScripts) {
+    if (scriptIds.has(script.id)) continue;
+    scriptIds.add(script.id);
+    _scriptsCache.unshift({
+      ...script,
+      title: script.title || "未命名剧本",
+      createdAt: script.createdAt || new Date().toISOString(),
+      updatedAt: script.updatedAt || new Date().toISOString(),
+    });
+    scriptsAdded += 1;
+  }
+
+  const pending: Promise<unknown>[] = [];
+  if (worksAdded > 0) pending.push(extraDb.works.bulkPut(_worksCache.filter((work) => workIds.has(work.id))));
+  if (chaptersAdded > 0) pending.push(extraDb.chapters.bulkPut(_chaptersCache));
+  if (scriptsAdded > 0) pending.push(extraDb.scripts.bulkPut(_scriptsCache));
+  void Promise.all(pending).catch(() => undefined);
+
+  return { works: worksAdded, chapters: chaptersAdded, scripts: scriptsAdded };
+}

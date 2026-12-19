@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, BookOpen, Check, Loader2, Pencil, Plus, Search, Square, Star, Trash2, X } from "lucide-react";
+import { Archive, ArrowLeft, BookOpen, Check, Loader2, Pencil, Plus, Search, Square, Star, Trash2, X } from "lucide-react";
 
 import { Avatar } from "@/components/ui/primitives";
 import { loadCharacters } from "@/lib/character-storage";
@@ -21,7 +21,10 @@ import {
   loadExtraWorks,
   updateExtraScript,
   updateExtraWork,
+  importExtraLibrary,
 } from "@/lib/extra-storage";
+import { downloadFile } from "@/lib/download-utils";
+import { buildCategoryReadingHtml, buildExtraBackupZip, readExtraBackupFile, type ExtraBackupFile } from "@/lib/extra-backup";
 import {
   generateExtraChapter,
   listExtraApiOptions,
@@ -39,7 +42,7 @@ import {
 
 type ExtraAppProps = { onClose: () => void };
 
-type ExtraView = "home" | "new" | "write" | "scripts";
+type ExtraView = "home" | "new" | "write" | "scripts" | "backup";
 
 const EXTRA_UI_STATE_KEY = "ai_phone_extra_theatre_ui_v1";
 
@@ -125,6 +128,18 @@ export function ExtraTheatreApp({ onClose }: ExtraAppProps) {
   const [scriptTags, setScriptTags] = useState("");
   const [scriptPickerOpen, setScriptPickerOpen] = useState(false);
   const [scriptPickerQuery, setScriptPickerQuery] = useState("");
+
+  // 新建页：把要求直接存成剧本
+  const [scriptSaveOpen, setScriptSaveOpen] = useState(false);
+  const [scriptSaveTitle, setScriptSaveTitle] = useState("");
+  const [scriptSaveContent, setScriptSaveContent] = useState("");
+  const [scriptSaveTags, setScriptSaveTags] = useState("");
+
+  // 备份 / 导出
+  const [backupBusy, setBackupBusy] = useState<string | null>(null);
+  const [backupNotice, setBackupNotice] = useState("");
+  const [importPreview, setImportPreview] = useState<(ExtraBackupFile & { fileName: string }) | null>(null);
+  const importInputRef = useRef<HTMLInputElement | null>(null);
 
   // 写正文
   const [requirement, setRequirement] = useState("");
@@ -363,6 +378,83 @@ export function ExtraTheatreApp({ onClose }: ExtraAppProps) {
     setVersion((v) => v + 1);
   };
 
+  // ── 新建页：保存剧本 ──
+  const openSaveScriptFromDraft = () => {
+    setScriptSaveTitle(titleDraft.trim().slice(0, 20));
+    setScriptSaveContent(requirementDraft);
+    setScriptSaveTags("");
+    setScriptSaveOpen(true);
+  };
+  const saveScriptFromDraft = () => {
+    const content = scriptSaveContent.trim();
+    if (!content) return;
+    createExtraScript({
+      title: scriptSaveTitle.trim() || content.slice(0, 12),
+      content,
+      tags: parseTags(scriptSaveTags),
+    });
+    setScriptSaveOpen(false);
+    setVersion((v) => v + 1);
+    setBackupNotice("剧本已保存到剧本馆");
+  };
+
+  // ── 备份 / 导出 ──
+  const handleExportBackup = async () => {
+    if (backupBusy) return;
+    setBackupBusy("export");
+    setBackupNotice("");
+    try {
+      const { blob, filename, manifest } = await buildExtraBackupZip();
+      await downloadFile(blob, filename);
+      setBackupNotice(`已导出备份：${manifest.works} 篇 / ${manifest.chapters} 节 / ${manifest.scripts} 本剧本（${filename}）`);
+    } catch (err) {
+      setBackupNotice(`导出失败：${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setBackupBusy(null);
+    }
+  };
+
+  const handleImportFile = async (file: File | undefined) => {
+    if (!file) return;
+    setBackupBusy("import");
+    setBackupNotice("");
+    try {
+      const parsed = await readExtraBackupFile(file);
+      setImportPreview({ ...parsed, fileName: file.name });
+    } catch (err) {
+      setBackupNotice(`读取失败：${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setBackupBusy(null);
+    }
+  };
+
+  const handleConfirmImport = (overwrite: boolean) => {
+    if (!importPreview) return;
+    const result = importExtraLibrary(importPreview.snapshot, { overwrite });
+    setImportPreview(null);
+    setVersion((v) => v + 1);
+    setBackupNotice(
+      overwrite
+        ? `已清空并恢复：${result.works} 篇 / ${result.chapters} 节 / ${result.scripts} 本剧本`
+        : `合并导入：新增 ${result.works} 篇 / ${result.chapters} 节 / ${result.scripts} 本剧本`
+    );
+  };
+
+  const handleExportCategory = async (category: string) => {
+    if (backupBusy) return;
+    setBackupBusy(`cat:${category}`);
+    setBackupNotice("");
+    try {
+      const { html, filename, count } = buildCategoryReadingHtml(works, category, characterName);
+      await downloadFile(new Blob([html], { type: "text/html;charset=utf-8" }), filename);
+      setBackupNotice(`已导出 ${category === "all" ? "全部番外" : category}：${count} 篇（${filename}）`);
+    } catch (err) {
+      setBackupNotice(`导出失败：${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setBackupBusy(null);
+    }
+  };
+
   if (!ready) return null;
 
   const header = (title: string, onBack: () => void, right?: React.ReactNode) => (
@@ -384,6 +476,14 @@ export function ExtraTheatreApp({ onClose }: ExtraAppProps) {
       <div className="extra-app-shell">
         {header("番外小剧场", onClose, (
           <div className="extra-header-actions">
+            <button
+              type="button"
+              className="extra-icon-btn"
+              onClick={() => { setBackupNotice(""); setView("backup"); }}
+              aria-label="备份与导出"
+            >
+              <Archive size={17} />
+            </button>
             <button
               type="button"
               className="extra-icon-btn"
@@ -652,7 +752,10 @@ export function ExtraTheatreApp({ onClose }: ExtraAppProps) {
                 onChange={(event) => setTitleDraft(event.target.value)}
               />
 
-              <div className="extra-field-label">第一句番外要求</div>
+              <div className="extra-field-label extra-field-label-row">
+                <span>第一句番外要求</span>
+                <button type="button" className="extra-link-btn" onClick={openSaveScriptFromDraft}>保存为剧本</button>
+              </div>
               <textarea
                 className="extra-textarea"
                 rows={3}
@@ -660,6 +763,7 @@ export function ExtraTheatreApp({ onClose }: ExtraAppProps) {
                 placeholder="比如：雨夜，他没打伞，在楼下等我下班。"
                 onChange={(event) => setRequirementDraft(event.target.value)}
               />
+              {backupNotice ? <div className="extra-hint-text">{backupNotice}</div> : null}
 
               <div className="extra-field-label">字数档</div>
               <div className="extra-tier-grid">
@@ -840,6 +944,151 @@ export function ExtraTheatreApp({ onClose }: ExtraAppProps) {
                 >
                   确定（已选 {wbDraft.length} 本）
                 </button>
+              </div>
+            </div>
+          </div>
+        ) : null}
+
+        {scriptSaveOpen ? (
+          <div className="extra-sheet-overlay" onClick={() => setScriptSaveOpen(false)}>
+            <div className="extra-sheet" onClick={(event) => event.stopPropagation()}>
+              <div className="extra-sheet-head">
+                <span>保存为剧本</span>
+                <button type="button" className="extra-icon-btn" onClick={() => setScriptSaveOpen(false)} aria-label="关闭">
+                  <X size={17} />
+                </button>
+              </div>
+              <div className="extra-sheet-body">
+                <div className="extra-field-label">剧本名字</div>
+                <input
+                  className="extra-input"
+                  value={scriptSaveTitle}
+                  maxLength={40}
+                  onChange={(event) => setScriptSaveTitle(event.target.value)}
+                  placeholder="比如：雨夜重逢·破镜重圆"
+                />
+                <div className="extra-field-label">剧本内容（会被填进番外要求里）</div>
+                <textarea
+                  className="extra-textarea"
+                  rows={6}
+                  value={scriptSaveContent}
+                  onChange={(event) => setScriptSaveContent(event.target.value)}
+                  placeholder="写这一段完整的番外要求…"
+                />
+                <div className="extra-field-label">标签（用逗号隔开，可不填）</div>
+                <input
+                  className="extra-input"
+                  value={scriptSaveTags}
+                  onChange={(event) => setScriptSaveTags(event.target.value)}
+                  placeholder="比如：现代，甜，重逢"
+                />
+                <div className="extra-sheet-actions">
+                  <button type="button" className="extra-primary-btn extra-sheet-confirm" onClick={saveScriptFromDraft}>
+                    保存剧本
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        ) : null}
+      </div>
+    );
+  }
+
+  // ── 备份与导出 ──
+  if (view === "backup") {
+    const categoryList = ["all", ...categories];
+    return (
+      <div className="extra-app-shell">
+        {header("备份与导出", () => setView("home"))}
+        <div className="extra-body">
+          <div className="extra-meta-card">
+            <div className="extra-meta-title">完整备份（ZIP）</div>
+            <div className="extra-meta-sub">
+              把全部番外、章节和剧本打包成一个 zip；换设备 / 换 float 时用下面「导入备份」恢复。
+            </div>
+          </div>
+          <button
+            type="button"
+            className="extra-primary-btn"
+            onClick={() => void handleExportBackup()}
+            disabled={Boolean(backupBusy)}
+          >
+            {backupBusy === "export" ? "正在打包…" : "导出全部备份（ZIP）"}
+          </button>
+          <button
+            type="button"
+            className="extra-select-book-btn"
+            onClick={() => importInputRef.current?.click()}
+            disabled={Boolean(backupBusy)}
+          >
+            <span>{backupBusy === "import" ? "正在读取…" : "导入备份…"}</span>
+            <span className="extra-select-book-btn-hint">选 zip / json 备份文件</span>
+          </button>
+          <input
+            ref={importInputRef}
+            type="file"
+            accept=".zip,.json,application/zip,application/json"
+            style={{ display: "none" }}
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              event.target.value = "";
+              void handleImportFile(file);
+            }}
+          />
+
+          <div className="extra-meta-card" style={{ marginTop: 8 }}>
+            <div className="extra-meta-title">按分类导出阅读文件（HTML）</div>
+            <div className="extra-meta-sub">导出一份可以离线看的 HTML 合集，按分类分开。</div>
+          </div>
+          {categoryList.map((category) => {
+            const label = category === "all" ? "全部番外" : category;
+            const count = category === "all" ? works.length : works.filter((work) => (work.category || "") === category).length;
+            return (
+              <div key={category} className="extra-export-row">
+                <div className="extra-export-info">
+                  <div className="extra-export-name">{label}</div>
+                  <div className="extra-export-count">{count} 篇</div>
+                </div>
+                <button
+                  type="button"
+                  className="extra-export-btn"
+                  disabled={Boolean(backupBusy) || count === 0}
+                  onClick={() => void handleExportCategory(category)}
+                >
+                  {backupBusy === `cat:${category}` ? "导出中…" : "导出 HTML"}
+                </button>
+              </div>
+            );
+          })}
+
+          {backupNotice ? <div className="extra-hint-text" style={{ whiteSpace: "pre-wrap" }}>{backupNotice}</div> : null}
+        </div>
+
+        {importPreview ? (
+          <div className="extra-sheet-overlay" onClick={() => setImportPreview(null)}>
+            <div className="extra-sheet" onClick={(event) => event.stopPropagation()}>
+              <div className="extra-sheet-head">
+                <span>导入备份</span>
+                <button type="button" className="extra-icon-btn" onClick={() => setImportPreview(null)} aria-label="关闭">
+                  <X size={17} />
+                </button>
+              </div>
+              <div className="extra-sheet-body">
+                <div className="extra-hint-text">{importPreview.fileName}</div>
+                <div className="extra-meta-sub">
+                  备份里有：{importPreview.manifest?.works ?? (importPreview.snapshot.works || []).length} 篇番外 ·{" "}
+                  {importPreview.manifest?.chapters ?? (importPreview.snapshot.chapters || []).length} 节 ·{" "}
+                  {importPreview.manifest?.scripts ?? (importPreview.snapshot.scripts || []).length} 本剧本
+                  {importPreview.manifest?.exportedAt ? ` · 导出于 ${formatWhen(importPreview.manifest.exportedAt)}` : ""}
+                </div>
+                <div className="extra-sheet-actions">
+                  <button type="button" className="extra-filter-chip" onClick={() => setImportPreview(null)}>取消</button>
+                  <button type="button" className="extra-filter-chip" onClick={() => handleConfirmImport(false)}>合并导入</button>
+                  <button type="button" className="extra-primary-btn extra-sheet-confirm" onClick={() => handleConfirmImport(true)}>
+                    清空后恢复
+                  </button>
+                </div>
               </div>
             </div>
           </div>
