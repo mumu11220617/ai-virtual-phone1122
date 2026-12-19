@@ -72,3 +72,13 @@ export type ExtraChapter = {
   createdAt: string;
   model?: string;
 };
+
+/** 剧本：可复用的番外指令（写要求时一键套用） */
+export type ExtraScript = {
+  id: string;
+  title: string;
+  content: string;
+  tags?: string[];
+  createdAt: string;
+  updatedAt: string;
+};

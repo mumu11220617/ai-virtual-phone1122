@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, BookOpen, Loader2, Plus, Settings2, Square, Trash2, X } from "lucide-react";
+import { ArrowLeft, BookOpen, Check, Loader2, Pencil, Plus, Search, Square, Star, Trash2, X } from "lucide-react";
 
 import { Avatar } from "@/components/ui/primitives";
 import { loadCharacters } from "@/lib/character-storage";
@@ -9,13 +9,18 @@ import { loadPresets } from "@/lib/settings-storage";
 import { kvGet, kvSet } from "@/lib/kv-db";
 import {
   addExtraChapter,
+  createExtraScript,
   createExtraWork,
+  deleteExtraChapter,
+  deleteExtraScript,
   deleteExtraWork,
   hydrateExtraStorage,
   loadExtraChapters,
+  loadExtraScripts,
   loadExtraWork,
   loadExtraWorks,
-  deleteExtraChapter,
+  updateExtraScript,
+  updateExtraWork,
 } from "@/lib/extra-storage";
 import {
   generateExtraChapter,
@@ -26,6 +31,7 @@ import {
 import {
   EXTRA_WORD_TIERS,
   getExtraWordTier,
+  type ExtraScript,
   type ExtraWordTier,
   type ExtraWork,
   type ExtraWorkConfig,
@@ -33,7 +39,7 @@ import {
 
 type ExtraAppProps = { onClose: () => void };
 
-type ExtraView = "home" | "new" | "write";
+type ExtraView = "home" | "new" | "write" | "scripts";
 
 const EXTRA_UI_STATE_KEY = "ai_phone_extra_theatre_ui_v1";
 
@@ -70,6 +76,10 @@ function wordCount(text: string): number {
   return text.replace(/\s+/g, "").length;
 }
 
+function parseTags(text: string): string[] {
+  return text.split(/[,，、\s]+/).map((tag) => tag.trim()).filter(Boolean);
+}
+
 export function ExtraTheatreApp({ onClose }: ExtraAppProps) {
   const [ready, setReady] = useState(false);
   const [view, setView] = useState<ExtraView>("home");
@@ -91,6 +101,31 @@ export function ExtraTheatreApp({ onClose }: ExtraAppProps) {
   const [apiConfigId, setApiConfigId] = useState<string>("");
   const [showPresetEntries, setShowPresetEntries] = useState(false);
 
+  // 世界书弹窗
+  const [wbModalOpen, setWbModalOpen] = useState(false);
+  const [wbDraft, setWbDraft] = useState<string[]>([]);
+
+  // 作品库
+  const [searchQuery, setSearchQuery] = useState("");
+  const [workFilter, setWorkFilter] = useState<string>("all"); // all | fav | 分类名
+
+  // 作品信息编辑弹窗
+  const [editingWorkId, setEditingWorkId] = useState<string | null>(null);
+  const [editTitle, setEditTitle] = useState("");
+  const [editCategory, setEditCategory] = useState("");
+  const [editTags, setEditTags] = useState("");
+  const [editFavorite, setEditFavorite] = useState(false);
+
+  // 剧本
+  const [scriptQuery, setScriptQuery] = useState("");
+  const [scriptTagFilter, setScriptTagFilter] = useState<string>("");
+  const [editingScriptId, setEditingScriptId] = useState<string | null>(null);
+  const [scriptTitle, setScriptTitle] = useState("");
+  const [scriptContent, setScriptContent] = useState("");
+  const [scriptTags, setScriptTags] = useState("");
+  const [scriptPickerOpen, setScriptPickerOpen] = useState(false);
+  const [scriptPickerQuery, setScriptPickerQuery] = useState("");
+
   // 写正文
   const [requirement, setRequirement] = useState("");
   const [generating, setGenerating] = useState(false);
@@ -104,14 +139,9 @@ export function ExtraTheatreApp({ onClose }: ExtraAppProps) {
   const presetDetail = useMemo(() => loadPresets().find((preset) => preset.id === presetId) || null, [presetId]);
 
   const works = useMemo(() => (version >= 0 ? loadExtraWorks() : []), [version]);
-  const activeWork = useMemo(
-    () => (activeWorkId ? loadExtraWork(activeWorkId) : null),
-    [activeWorkId, version]
-  );
-  const chapters = useMemo(
-    () => (activeWorkId ? loadExtraChapters(activeWorkId) : []),
-    [activeWorkId, version]
-  );
+  const scripts = useMemo(() => (version >= 0 ? loadExtraScripts() : []), [version]);
+  const activeWork = useMemo(() => (activeWorkId ? loadExtraWork(activeWorkId) : null), [activeWorkId, version]);
+  const chapters = useMemo(() => (activeWorkId ? loadExtraChapters(activeWorkId) : []), [activeWorkId, version]);
 
   useEffect(() => {
     hydrateExtraStorage().then(() => {
@@ -129,20 +159,19 @@ export function ExtraTheatreApp({ onClose }: ExtraAppProps) {
       if (saved?.apiConfigId) setApiConfigId(saved.apiConfigId);
       if (saved?.worldBookMode === "custom" || saved?.worldBookMode === "follow") setWorldBookMode(saved.worldBookMode);
       if (Array.isArray(saved?.worldBookIds)) setWorldBookIds(saved.worldBookIds);
-      if (saved?.lastWorkId) {
+      if (saved?.view === "write" && saved?.lastWorkId) {
         const lastWork = loadExtraWork(saved.lastWorkId);
         if (lastWork) {
           setActiveWorkId(lastWork.id);
           setView("write");
         }
-      } else if (saved?.view === "new") {
-        setView("new");
+      } else if (saved?.view === "new" || saved?.view === "scripts") {
+        setView(saved.view);
       }
       setReady(true);
     });
   }, []);
 
-  // 记住状态：上次角色 / 字数档 / 上次写到哪篇 / 停在哪个页面
   useEffect(() => {
     if (!ready) return;
     try {
@@ -162,12 +191,52 @@ export function ExtraTheatreApp({ onClose }: ExtraAppProps) {
   }, [ready, characterId, tier, autoTopUp, memoryEnabled, presetId, apiConfigId, worldBookMode, worldBookIds, view, activeWorkId]);
 
   useEffect(() => {
-    return () => {
-      abortRef.current?.abort();
-    };
+    return () => { abortRef.current?.abort(); };
   }, []);
 
-  const characterName = (id: string) => characters.find((item) => item.id === id)?.name || "角色";
+  const characterName = useCallback(
+    (id: string) => characters.find((item) => item.id === id)?.name || "角色",
+    [characters]
+  );
+
+  const categories = useMemo(
+    () => Array.from(new Set(works.map((work) => (work.category || "").trim()).filter(Boolean))) as string[],
+    [works]
+  );
+
+  const scriptTagList = useMemo(
+    () => Array.from(new Set(scripts.flatMap((script) => script.tags || []).map((tag) => tag.trim()).filter(Boolean))),
+    [scripts]
+  );
+
+  const filteredWorks = useMemo(() => {
+    const keyword = searchQuery.trim().toLowerCase();
+    return works.filter((work) => {
+      if (workFilter === "fav" && !work.favorite) return false;
+      if (workFilter !== "all" && workFilter !== "fav" && (work.category || "") !== workFilter) return false;
+      if (!keyword) return true;
+      if (work.title.toLowerCase().includes(keyword)) return true;
+      if ((work.category || "").toLowerCase().includes(keyword)) return true;
+      if ((work.tags || []).some((tag) => tag.toLowerCase().includes(keyword))) return true;
+      if (characterName(work.characterId).toLowerCase().includes(keyword)) return true;
+      return loadExtraChapters(work.id).some(
+        (chapter) => chapter.content.toLowerCase().includes(keyword) || chapter.requirement.toLowerCase().includes(keyword)
+      );
+    });
+  }, [works, workFilter, searchQuery, characterName]);
+
+  const filteredScripts = useMemo(() => {
+    const keyword = scriptQuery.trim().toLowerCase();
+    return scripts.filter((script) => {
+      if (scriptTagFilter && !(script.tags || []).includes(scriptTagFilter)) return false;
+      if (!keyword) return true;
+      return (
+        script.title.toLowerCase().includes(keyword) ||
+        script.content.toLowerCase().includes(keyword) ||
+        (script.tags || []).some((tag) => tag.toLowerCase().includes(keyword))
+      );
+    });
+  }, [scripts, scriptQuery, scriptTagFilter]);
 
   const openWork = useCallback((workId: string) => {
     setActiveWorkId(workId);
@@ -231,13 +300,66 @@ export function ExtraTheatreApp({ onClose }: ExtraAppProps) {
     }
   };
 
-  const handleStop = () => {
-    abortRef.current?.abort();
-  };
+  const handleStop = () => abortRef.current?.abort();
 
   const handleDeleteWork = (workId: string) => {
     deleteExtraWork(workId);
     if (activeWorkId === workId) setActiveWorkId("");
+    if (editingWorkId === workId) setEditingWorkId(null);
+    setVersion((v) => v + 1);
+  };
+
+  const toggleWorkFavorite = (work: ExtraWork) => {
+    updateExtraWork(work.id, { favorite: !work.favorite, updatedAt: work.updatedAt });
+    setVersion((v) => v + 1);
+  };
+
+  // ── 作品信息编辑 ──
+  const openEditWork = (work: ExtraWork) => {
+    setEditingWorkId(work.id);
+    setEditTitle(work.title);
+    setEditCategory(work.category || "");
+    setEditTags((work.tags || []).join("，"));
+    setEditFavorite(Boolean(work.favorite));
+  };
+  const saveEditWork = () => {
+    if (!editingWorkId) return;
+    updateExtraWork(editingWorkId, {
+      title: editTitle.trim() || "未命名番外",
+      category: editCategory.trim() || undefined,
+      tags: parseTags(editTags),
+      favorite: editFavorite,
+    });
+    setEditingWorkId(null);
+    setVersion((v) => v + 1);
+  };
+
+  // ── 剧本编辑 ──
+  const openNewScript = () => {
+    setEditingScriptId("__new__");
+    setScriptTitle("");
+    setScriptContent("");
+    setScriptTags("");
+  };
+  const openEditScript = (script: ExtraScript) => {
+    setEditingScriptId(script.id);
+    setScriptTitle(script.title);
+    setScriptContent(script.content);
+    setScriptTags((script.tags || []).join("，"));
+  };
+  const saveScript = () => {
+    if (!editingScriptId) return;
+    const content = scriptContent.trim();
+    if (!content) return;
+    const payload = { title: scriptTitle.trim() || "未命名剧本", content, tags: parseTags(scriptTags) };
+    if (editingScriptId === "__new__") createExtraScript(payload);
+    else updateExtraScript(editingScriptId, payload);
+    setEditingScriptId(null);
+    setVersion((v) => v + 1);
+  };
+  const removeScript = (scriptId: string) => {
+    deleteExtraScript(scriptId);
+    setEditingScriptId(null);
     setVersion((v) => v + 1);
   };
 
@@ -256,49 +378,126 @@ export function ExtraTheatreApp({ onClose }: ExtraAppProps) {
     </div>
   );
 
-  // ── 首页：番外列表 ──
+  // ── 首页：番外列表（搜索 / 分类 / 收藏）──
   if (view === "home") {
     return (
       <div className="extra-app-shell">
         {header("番外小剧场", onClose, (
-          <button
-            type="button"
-            className="extra-icon-btn extra-icon-btn-primary"
-            onClick={() => { setError(""); setView("new"); }}
-            aria-label="新建番外"
-          >
-            <Plus size={18} />
-          </button>
+          <div className="extra-header-actions">
+            <button
+              type="button"
+              className="extra-icon-btn"
+              onClick={() => setView("scripts")}
+              aria-label="剧本馆"
+            >
+              <BookOpen size={17} />
+            </button>
+            <button
+              type="button"
+              className="extra-icon-btn extra-icon-btn-primary"
+              onClick={() => { setError(""); setView("new"); }}
+              aria-label="新建番外"
+            >
+              <Plus size={18} />
+            </button>
+          </div>
         ))}
+
         <div className="extra-body">
-          {works.length === 0 ? (
+          <div className="extra-search-wrap">
+            <Search size={16} className="extra-search-icon" />
+            <input
+              type="search"
+              className="extra-input extra-search-input"
+              value={searchQuery}
+              onChange={(event) => setSearchQuery(event.target.value)}
+              placeholder="搜番外标题、分类、标签或正文…"
+            />
+          </div>
+
+          {(categories.length > 0 || works.some((work) => work.favorite)) ? (
+            <div className="extra-chip-row">
+              <button
+                type="button"
+                className="extra-filter-chip"
+                data-active={workFilter === "all" ? "true" : undefined}
+                onClick={() => setWorkFilter("all")}
+              >
+                全部
+              </button>
+              <button
+                type="button"
+                className="extra-filter-chip"
+                data-active={workFilter === "fav" ? "true" : undefined}
+                onClick={() => setWorkFilter("fav")}
+              >
+                ★ 收藏
+              </button>
+              {categories.map((category) => (
+                <button
+                  key={category}
+                  type="button"
+                  className="extra-filter-chip"
+                  data-active={workFilter === category ? "true" : undefined}
+                  onClick={() => setWorkFilter(category)}
+                >
+                  {category}
+                </button>
+              ))}
+            </div>
+          ) : null}
+
+          {filteredWorks.length === 0 ? (
             <div className="extra-empty">
               <BookOpen size={30} opacity={0.4} />
-              <div className="extra-empty-title">还没有番外</div>
-              <div className="extra-empty-desc">点右上角 ＋ 新建一篇，选好角色、预设和世界书，就能开写。</div>
+              <div className="extra-empty-title">{works.length === 0 ? "还没有番外" : "没搜到相关的番外"}</div>
+              <div className="extra-empty-desc">
+                {works.length === 0 ? "点右上角 ＋ 新建一篇，选好角色、预设和世界书，就能开写。" : "换个关键词或者筛选试试。"}
+              </div>
             </div>
           ) : (
-            works.map((work) => {
+            filteredWorks.map((work) => {
               const workChapters = loadExtraChapters(work.id);
               const last = workChapters[workChapters.length - 1];
               const snippet = last ? last.content.replace(/\s+/g, " ").slice(0, 50) : "还没有内容";
               return (
                 <div key={work.id} className="extra-work-card">
                   <button type="button" className="extra-work-main" onClick={() => openWork(work.id)}>
-                    <div className="extra-work-title">{work.title}</div>
+                    <div className="extra-work-title">
+                      {work.favorite ? <Star size={13} className="extra-star-on" /> : null}
+                      {work.title}
+                    </div>
                     <div className="extra-work-meta">
                       {characterName(work.characterId)} · {workChapters.length} 节 · {formatWhen(work.updatedAt)}
+                      {work.category ? ` · ${work.category}` : ""}
                     </div>
                     <div className="extra-work-snippet">{snippet}</div>
+                    {(work.tags || []).length > 0 ? (
+                      <div className="extra-tag-row">
+                        {(work.tags || []).map((tag) => (
+                          <span key={tag} className="extra-tag">#{tag}</span>
+                        ))}
+                      </div>
+                    ) : null}
                   </button>
-                  <button
-                    type="button"
-                    className="extra-work-del"
-                    aria-label="删除这篇番外"
-                    onClick={() => handleDeleteWork(work.id)}
-                  >
-                    <Trash2 size={15} />
-                  </button>
+                  <div className="extra-work-actions">
+                    <button
+                      type="button"
+                      className="extra-work-act"
+                      aria-label="编辑信息"
+                      onClick={() => openEditWork(work)}
+                    >
+                      <Pencil size={14} />
+                    </button>
+                    <button
+                      type="button"
+                      className="extra-work-act"
+                      aria-label="删除这篇番外"
+                      onClick={() => handleDeleteWork(work.id)}
+                    >
+                      <Trash2 size={15} />
+                    </button>
+                  </div>
                 </div>
               );
             })
@@ -308,11 +507,115 @@ export function ExtraTheatreApp({ onClose }: ExtraAppProps) {
     );
   }
 
+  // ── 剧本馆 ──
+  if (view === "scripts") {
+    return (
+      <div className="extra-app-shell">
+        {header("剧本馆", () => setView("home"), (
+          <button type="button" className="extra-icon-btn extra-icon-btn-primary" onClick={openNewScript} aria-label="新建剧本">
+            <Plus size={18} />
+          </button>
+        ))}
+        <div className="extra-body">
+          <div className="extra-search-wrap">
+            <Search size={16} className="extra-search-icon" />
+            <input
+              type="search"
+              className="extra-input extra-search-input"
+              value={scriptQuery}
+              onChange={(event) => setScriptQuery(event.target.value)}
+              placeholder="搜剧本标题、标签或内容…"
+            />
+          </div>
+          {scriptTagList.length > 0 ? (
+            <div className="extra-chip-row">
+              <button
+                type="button"
+                className="extra-filter-chip"
+                data-active={scriptTagFilter === "" ? "true" : undefined}
+                onClick={() => setScriptTagFilter("")}
+              >
+                全部
+              </button>
+              {scriptTagList.map((tag) => (
+                <button
+                  key={tag}
+                  type="button"
+                  className="extra-filter-chip"
+                  data-active={scriptTagFilter === tag ? "true" : undefined}
+                  onClick={() => setScriptTagFilter(tag)}
+                >
+                  #{tag}
+                </button>
+              ))}
+            </div>
+          ) : null}
+
+          {filteredScripts.length === 0 ? (
+            <div className="extra-empty">
+              <BookOpen size={30} opacity={0.4} />
+              <div className="extra-empty-title">{scripts.length === 0 ? "剧本馆还是空的" : "没搜到相关剧本"}</div>
+              <div className="extra-empty-desc">剧本是能反复套用的番外指令：写好一段，下次写番外时一点就填进去。</div>
+            </div>
+          ) : (
+            filteredScripts.map((script) => (
+              <button key={script.id} type="button" className="extra-script-card" onClick={() => openEditScript(script)}>
+                <div className="extra-script-title">{script.title}</div>
+                <div className="extra-script-preview">{script.content.replace(/\s+/g, " ").slice(0, 80)}</div>
+                {(script.tags || []).length > 0 ? (
+                  <div className="extra-tag-row">
+                    {(script.tags || []).map((tag) => (
+                      <span key={tag} className="extra-tag">#{tag}</span>
+                    ))}
+                  </div>
+                ) : null}
+              </button>
+            ))
+          )}
+        </div>
+
+        {editingScriptId ? (
+          <div className="extra-sheet-overlay" onClick={() => setEditingScriptId(null)}>
+            <div className="extra-sheet" onClick={(event) => event.stopPropagation()}>
+              <div className="extra-sheet-head">
+                <span>{editingScriptId === "__new__" ? "新建剧本" : "编辑剧本"}</span>
+                <button type="button" className="extra-icon-btn" onClick={() => setEditingScriptId(null)} aria-label="关闭">
+                  <X size={17} />
+                </button>
+              </div>
+              <div className="extra-sheet-body">
+                <div className="extra-field-label">标题</div>
+                <input className="extra-input" value={scriptTitle} onChange={(event) => setScriptTitle(event.target.value)} placeholder="比如：雨夜重逢·破镜重圆" />
+                <div className="extra-field-label">内容（写番外时会被填进要求里）</div>
+                <textarea
+                  className="extra-textarea"
+                  rows={8}
+                  value={scriptContent}
+                  onChange={(event) => setScriptContent(event.target.value)}
+                  placeholder="写下这一本剧本的完整指令…"
+                />
+                <div className="extra-field-label">标签（用逗号隔开）</div>
+                <input className="extra-input" value={scriptTags} onChange={(event) => setScriptTags(event.target.value)} placeholder="比如：现代，甜，重逢" />
+                <div className="extra-sheet-actions">
+                  {editingScriptId !== "__new__" ? (
+                    <button type="button" className="extra-danger-btn" onClick={() => removeScript(editingScriptId)}>
+                      删除
+                    </button>
+                  ) : null}
+                  <button type="button" className="extra-primary-btn extra-sheet-confirm" onClick={saveScript}>
+                    保存剧本
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        ) : null}
+      </div>
+    );
+  }
+
   // ── 新建番外 ──
   if (view === "new") {
-    const toggleWorldBook = (id: string) => {
-      setWorldBookIds((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]));
-    };
     return (
       <div className="extra-app-shell">
         {header("新建番外", () => setView("home"))}
@@ -406,7 +709,7 @@ export function ExtraTheatreApp({ onClose }: ExtraAppProps) {
                     className="extra-link-btn"
                     onClick={() => setShowPresetEntries((value) => !value)}
                   >
-                    {showPresetEntries ? "收起预设条目" : "挑选预设条目（默认全按预设原样）"}
+                    {showPresetEntries ? "收起预设条目" : "挑选预设条目（默认按预设原样）"}
                   </button>
                   {showPresetEntries && (
                     <div className="extra-check-list">
@@ -449,30 +752,24 @@ export function ExtraTheatreApp({ onClose }: ExtraAppProps) {
                   type="button"
                   className="extra-mode-chip"
                   data-active={worldBookMode === "custom" ? "true" : undefined}
-                  onClick={() => setWorldBookMode("custom")}
+                  onClick={() => {
+                    setWorldBookMode("custom");
+                    setWbDraft(worldBookIds);
+                    setWbModalOpen(true);
+                  }}
                 >
-                  自己选（可多选）
+                  自己选（{worldBookIds.length} 本）
                 </button>
               </div>
               {worldBookMode === "follow" ? (
                 <div className="extra-hint-text">
                   用 {characterName(characterId)} 在 设置 → 绑定管理 → 剧情 里勾的那几本世界书。
                 </div>
-              ) : worldBooks.length === 0 ? (
-                <div className="extra-hint-text">还没有世界书。</div>
               ) : (
-                <div className="extra-check-list">
-                  {worldBooks.map((book) => (
-                    <label key={book.id} className="extra-check-row">
-                      <input
-                        type="checkbox"
-                        checked={worldBookIds.includes(book.id)}
-                        onChange={() => toggleWorldBook(book.id)}
-                      />
-                      <span>{book.name}（{book.entryCount} 条）</span>
-                    </label>
-                  ))}
-                </div>
+                <button type="button" className="extra-select-book-btn" onClick={() => { setWbDraft(worldBookIds); setWbModalOpen(true); }}>
+                  <span>已选 {worldBookIds.length} 本世界书</span>
+                  <span className="extra-select-book-btn-hint">点这里选择 / 修改</span>
+                </button>
               )}
 
               <div className="extra-field-label">API（默认用角色「剧情」绑定的那个）</div>
@@ -489,6 +786,64 @@ export function ExtraTheatreApp({ onClose }: ExtraAppProps) {
             </>
           )}
         </div>
+
+        {wbModalOpen ? (
+          <div className="extra-sheet-overlay" onClick={() => setWbModalOpen(false)}>
+            <div className="extra-sheet" onClick={(event) => event.stopPropagation()}>
+              <div className="extra-sheet-head">
+                <span>选择世界书（可多选）</span>
+                <button type="button" className="extra-icon-btn" onClick={() => setWbModalOpen(false)} aria-label="关闭">
+                  <X size={17} />
+                </button>
+              </div>
+              <div className="extra-sheet-tools">
+                <button
+                  type="button"
+                  className="extra-filter-chip"
+                  onClick={() => setWbDraft(worldBooks.map((book) => book.id))}
+                >
+                  全选
+                </button>
+                <button type="button" className="extra-filter-chip" onClick={() => setWbDraft([])}>
+                  清空
+                </button>
+              </div>
+              <div className="extra-sheet-body extra-wb-list">
+                {worldBooks.length === 0 ? (
+                  <div className="extra-hint-text">还没有世界书。</div>
+                ) : worldBooks.map((book) => {
+                  const checked = wbDraft.includes(book.id);
+                  return (
+                    <button
+                      key={book.id}
+                      type="button"
+                      className="extra-wb-row"
+                      data-active={checked ? "true" : undefined}
+                      onClick={() => setWbDraft((prev) => checked ? prev.filter((id) => id !== book.id) : [...prev, book.id])}
+                    >
+                      <span className="extra-wb-check">{checked ? <Check size={15} /> : null}</span>
+                      <span className="extra-wb-name">{book.name}</span>
+                      <span className="extra-wb-count">{book.entryCount} 条</span>
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="extra-sheet-foot">
+                <button
+                  type="button"
+                  className="extra-primary-btn extra-sheet-confirm"
+                  onClick={() => {
+                    setWorldBookIds(wbDraft);
+                    setWorldBookMode("custom");
+                    setWbModalOpen(false);
+                  }}
+                >
+                  确定（已选 {wbDraft.length} 本）
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : null}
       </div>
     );
   }
@@ -513,16 +868,33 @@ export function ExtraTheatreApp({ onClose }: ExtraAppProps) {
       {header(
         activeWork.title,
         () => { setView("home"); setError(""); },
-        <Settings2 size={16} style={{ opacity: 0.35 }} />
+        <div className="extra-header-actions">
+          <button type="button" className="extra-icon-btn" onClick={() => toggleWorkFavorite(activeWork)} aria-label="收藏这篇">
+            <Star size={16} className={activeWork.favorite ? "extra-star-on" : undefined} />
+          </button>
+          <button type="button" className="extra-icon-btn" onClick={() => openEditWork(activeWork)} aria-label="编辑这篇的信息">
+            <Pencil size={16} />
+          </button>
+        </div>
       )}
       <div className="extra-body" ref={scrollRef}>
         <div className="extra-meta-card">
-          <div className="extra-meta-title">{characterName(activeWork.characterId)} · {activeTier.label}</div>
+          <div className="extra-meta-title">
+            {characterName(activeWork.characterId)} · {activeTier.label}
+          </div>
           <div className="extra-meta-sub">
             {chapters.length} 节 · 共 {totalChars} 字
             {activeWork.config.autoTopUp ? " · 自动补足" : ""}
             {activeWork.config.memoryEnabled ? " · 带记忆" : ""}
+            {activeWork.category ? ` · ${activeWork.category}` : ""}
           </div>
+          {(activeWork.tags || []).length > 0 ? (
+            <div className="extra-tag-row">
+              {(activeWork.tags || []).map((tag) => (
+                <span key={tag} className="extra-tag">#{tag}</span>
+              ))}
+            </div>
+          ) : null}
         </div>
 
         {chapters.map((chapter) => (
@@ -557,13 +929,18 @@ export function ExtraTheatreApp({ onClose }: ExtraAppProps) {
       </div>
 
       <div className="extra-composer">
-        <textarea
-          className="extra-textarea extra-composer-input"
-          rows={2}
-          value={requirement}
-          placeholder={chapters.length === 0 ? "这一节想怎么写？" : "续写要求（可不填，直接接着写）"}
-          onChange={(event) => setRequirement(event.target.value)}
-        />
+        <div className="extra-composer-main">
+          <textarea
+            className="extra-textarea extra-composer-input"
+            rows={2}
+            value={requirement}
+            placeholder={chapters.length === 0 ? "这一节想怎么写？" : "续写要求（可不填，直接接着写）"}
+            onChange={(event) => setRequirement(event.target.value)}
+          />
+          <button type="button" className="extra-script-use-btn" onClick={() => { setScriptPickerQuery(""); setScriptPickerOpen(true); }}>
+            剧本
+          </button>
+        </div>
         {generating ? (
           <button type="button" className="extra-send-btn extra-send-stop" onClick={handleStop}>
             <Square size={15} /> 停
@@ -574,6 +951,103 @@ export function ExtraTheatreApp({ onClose }: ExtraAppProps) {
           </button>
         )}
       </div>
+
+      {/* 选剧本填入要求 */}
+      {scriptPickerOpen ? (
+        <div className="extra-sheet-overlay" onClick={() => setScriptPickerOpen(false)}>
+          <div className="extra-sheet" onClick={(event) => event.stopPropagation()}>
+            <div className="extra-sheet-head">
+              <span>选一本剧本</span>
+              <button type="button" className="extra-icon-btn" onClick={() => setScriptPickerOpen(false)} aria-label="关闭">
+                <X size={17} />
+              </button>
+            </div>
+            <div className="extra-sheet-tools">
+              <input
+                className="extra-input"
+                value={scriptPickerQuery}
+                onChange={(event) => setScriptPickerQuery(event.target.value)}
+                placeholder="搜剧本…"
+              />
+            </div>
+            <div className="extra-sheet-body extra-wb-list">
+              {scripts.filter((script) => {
+                const q = scriptPickerQuery.trim().toLowerCase();
+                if (!q) return true;
+                return script.title.toLowerCase().includes(q) || script.content.toLowerCase().includes(q);
+              }).map((script) => (
+                <button
+                  key={script.id}
+                  type="button"
+                  className="extra-wb-row"
+                  onClick={() => {
+                    setRequirement(script.content);
+                    setScriptPickerOpen(false);
+                  }}
+                >
+                  <span className="extra-wb-name">{script.title}</span>
+                  <span className="extra-wb-count">用</span>
+                </button>
+              ))}
+              {scripts.length === 0 ? <div className="extra-hint-text">还没有剧本，去「剧本馆」新建。</div> : null}
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {/* 作品信息编辑弹窗 */}
+      {editingWorkId ? (
+        <div className="extra-sheet-overlay" onClick={() => setEditingWorkId(null)}>
+          <div className="extra-sheet" onClick={(event) => event.stopPropagation()}>
+            <div className="extra-sheet-head">
+              <span>编辑这篇番外</span>
+              <button type="button" className="extra-icon-btn" onClick={() => setEditingWorkId(null)} aria-label="关闭">
+                <X size={17} />
+              </button>
+            </div>
+            <div className="extra-sheet-body">
+              <div className="extra-field-label">标题</div>
+              <input className="extra-input" value={editTitle} onChange={(event) => setEditTitle(event.target.value)} />
+              <div className="extra-field-label">分类</div>
+              <input
+                className="extra-input"
+                value={editCategory}
+                onChange={(event) => setEditCategory(event.target.value)}
+                placeholder="比如：现代 / 古风 / 甜虐"
+                list="extra-category-options"
+              />
+              {categories.length > 0 ? (
+                <div className="extra-chip-row">
+                  {categories.map((category) => (
+                    <button
+                      key={category}
+                      type="button"
+                      className="extra-filter-chip"
+                      onClick={() => setEditCategory(category)}
+                    >
+                      {category}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+              <div className="extra-field-label">标签（用逗号隔开）</div>
+              <input className="extra-input" value={editTags} onChange={(event) => setEditTags(event.target.value)} placeholder="比如：重逢，雨夜" />
+              <label className="extra-switch-row">
+                <input type="checkbox" checked={editFavorite} onChange={(event) => setEditFavorite(event.target.checked)} />
+                <span>收藏这篇（★）</span>
+              </label>
+              <div className="extra-sheet-actions">
+                <button type="button" className="extra-danger-btn" onClick={() => handleDeleteWork(editingWorkId)}>
+                  删除
+                </button>
+                <button type="button" className="extra-primary-btn extra-sheet-confirm" onClick={saveEditWork}>
+                  保存
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

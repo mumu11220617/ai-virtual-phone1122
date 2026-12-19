@@ -3,6 +3,7 @@ import Dexie from "dexie";
 import {
   DEFAULT_EXTRA_WORK_CONFIG,
   type ExtraChapter,
+  type ExtraScript,
   type ExtraWork,
   type ExtraWorkConfig,
 } from "./extra-types";
@@ -12,12 +13,19 @@ import {
 class ExtraDatabase extends Dexie {
   works!: Dexie.Table<ExtraWork, string>;
   chapters!: Dexie.Table<ExtraChapter, string>;
+  scripts!: Dexie.Table<ExtraScript, string>;
 
   constructor() {
     super("AiPhoneExtraTheatreDB");
     this.version(1).stores({
       works: "id, characterId, updatedAt, createdAt",
       chapters: "id, workId, createdAt",
+    });
+    // v2：加剧本库
+    this.version(2).stores({
+      works: "id, characterId, updatedAt, createdAt",
+      chapters: "id, workId, createdAt",
+      scripts: "id, updatedAt, createdAt",
     });
   }
 }
@@ -27,6 +35,7 @@ const extraDb = new ExtraDatabase();
 let _hydrated = false;
 let _worksCache: ExtraWork[] = [];
 let _chaptersCache: ExtraChapter[] = [];
+let _scriptsCache: ExtraScript[] = [];
 
 function generateId(prefix: string): string {
   return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
@@ -53,13 +62,15 @@ function normalizeWorks(works: ExtraWork[]): { items: ExtraWork[]; changed: bool
 
 export async function hydrateExtraStorage(): Promise<void> {
   if (_hydrated || typeof window === "undefined") return;
-  const [works, chapters] = await Promise.all([
+  const [works, chapters, scripts] = await Promise.all([
     extraDb.works.toArray().catch(() => []),
     extraDb.chapters.toArray().catch(() => []),
+    extraDb.scripts.toArray().catch(() => [] as ExtraScript[]),
   ]);
   const normalized = normalizeWorks(works);
   _worksCache = normalized.items;
   _chaptersCache = chapters;
+  _scriptsCache = scripts;
   if (normalized.changed) {
     extraDb.works.clear().then(() => extraDb.works.bulkPut(normalized.items)).catch(() => undefined);
   }
@@ -154,4 +165,39 @@ export function updateExtraChapter(chapterId: string, patch: Partial<ExtraChapte
 export function deleteExtraChapter(chapterId: string): void {
   _chaptersCache = _chaptersCache.filter((chapter) => chapter.id !== chapterId);
   extraDb.chapters.delete(chapterId).catch(() => undefined);
+}
+
+// ── 剧本库 ──
+
+export function loadExtraScripts(): ExtraScript[] {
+  return [..._scriptsCache].sort((a, b) => (b.updatedAt || "").localeCompare(a.updatedAt || ""));
+}
+
+export function createExtraScript(input: { title: string; content: string; tags?: string[] }): ExtraScript {
+  const now = new Date().toISOString();
+  const script: ExtraScript = {
+    id: generateId("extra_script"),
+    title: input.title.trim() || "未命名剧本",
+    content: input.content,
+    tags: input.tags,
+    createdAt: now,
+    updatedAt: now,
+  };
+  _scriptsCache.unshift(script);
+  extraDb.scripts.put(script).catch(() => undefined);
+  return script;
+}
+
+export function updateExtraScript(scriptId: string, patch: Partial<ExtraScript>): ExtraScript | null {
+  const idx = _scriptsCache.findIndex((script) => script.id === scriptId);
+  if (idx === -1) return null;
+  const next: ExtraScript = { ..._scriptsCache[idx], ...patch, updatedAt: patch.updatedAt ?? new Date().toISOString() };
+  _scriptsCache[idx] = next;
+  extraDb.scripts.put(next).catch(() => undefined);
+  return next;
+}
+
+export function deleteExtraScript(scriptId: string): void {
+  _scriptsCache = _scriptsCache.filter((script) => script.id !== scriptId);
+  extraDb.scripts.delete(scriptId).catch(() => undefined);
 }
