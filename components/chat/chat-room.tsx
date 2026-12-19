@@ -3573,6 +3573,29 @@ export function ChatRoom({ session, onBack, onDeleted }: ChatRoomProps) {
         return true;
     };
 
+    const sendRichImageMessages = (label: string, imageUrls: string[]): boolean => {
+        if (!ensureGroupSpeakPermission()) return false;
+        if (isGenerating) {
+            showChatToast("请先等待对方回复");
+            return false;
+        }
+        const urls = imageUrls.filter(Boolean);
+        if (!urls.length) return false;
+        cancelFollowUp(session.id);
+
+        const created = urls.map(imageUrl => pushChatMessage({
+            sessionId: session.id,
+            role: "user",
+            content: "",
+            mediaType: "image",
+            mediaData: { label },
+            mediaUrl: imageUrl,
+        }));
+        setMessages(prev => [...prev, ...created]);
+        setPendingGenerate(true);
+        return true;
+    };
+
     const sendSystemInstruction = (content: string): boolean => {
         if (isGenerating) {
             showChatToast("请先等待对方回复");
@@ -6596,7 +6619,7 @@ export function ChatRoom({ session, onBack, onDeleted }: ChatRoomProps) {
             )}
             {richModal === "photo" && (
                 <PhotoInputModal
-                    onSend={(desc, imageDataUrl) => { setRichModal(null); sendRichMessage("image", { label: desc }, "", imageDataUrl); }}
+                    onSend={(desc, imageDataUrls) => { setRichModal(null); sendRichImageMessages(desc, imageDataUrls); }}
                     onClose={() => setRichModal(null)}
                 />
             )}

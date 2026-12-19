@@ -6,27 +6,44 @@ import { isAndroidBrowser } from "./voice-input-platform";
 
 // ── Photo Input Modal ─────────────────────────────
 
+const MAX_PHOTO_BATCH = 9;
+
 interface PhotoInputModalProps {
-    onSend: (description: string, imageDataUrl?: string) => void;
+    onSend: (description: string, imageDataUrls: string[]) => void;
     onClose: () => void;
 }
 
 export function PhotoInputModal({ onSend, onClose }: PhotoInputModalProps) {
     const [desc, setDesc] = useState("");
-    const [imageDataUrl, setImageDataUrl] = useState<string | null>(null);
+    const [imageDataUrls, setImageDataUrls] = useState<string[]>([]);
     const fileInputRef = useRef<HTMLInputElement>(null);
 
     const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-        const file = e.target.files?.[0];
-        if (!file) return;
-        const reader = new FileReader();
-        reader.onload = () => {
-            setImageDataUrl(reader.result as string);
-        };
-        reader.readAsDataURL(file);
+        const files = Array.from(e.target.files ?? []);
+        e.target.value = "";
+        if (!files.length) return;
+        const room = Math.max(0, MAX_PHOTO_BATCH - imageDataUrls.length);
+        if (room <= 0) return;
+        const picked = files.slice(0, room);
+        Promise.all(
+            picked.map(file => new Promise<string | null>(resolve => {
+                const reader = new FileReader();
+                reader.onload = () => resolve(typeof reader.result === "string" ? reader.result : null);
+                reader.onerror = () => resolve(null);
+                reader.readAsDataURL(file);
+            }))
+        ).then(results => {
+            const valid = results.filter((item): item is string => !!item);
+            if (!valid.length) return;
+            setImageDataUrls(prev => [...prev, ...valid].slice(0, MAX_PHOTO_BATCH));
+        });
     };
 
-    const canSend = !!imageDataUrl;
+    const removeImageAt = (index: number) => {
+        setImageDataUrls(prev => prev.filter((_, i) => i !== index));
+    };
+
+    const canSend = imageDataUrls.length > 0;
 
     return (
         <div className="modal-overlay" onClick={onClose}>
@@ -35,45 +52,81 @@ export function PhotoInputModal({ onSend, onClose }: PhotoInputModalProps) {
                 className="modal-dialog"
             >
                 <div className="ts-16 font-semibold text-center text-[var(--c-text)]">发送照片</div>
-                <div
-                    className="w-full rounded-xl flex items-center justify-center ui-placeholder-gradient overflow-hidden cursor-pointer relative"
-                    style={{ minHeight: imageDataUrl ? "auto" : "120px" }}
-                    onClick={() => fileInputRef.current?.click()}
-                >
-                    {imageDataUrl ? (
-                        <img
-                            src={imageDataUrl}
-                            alt="preview"
-                            className="w-full h-auto rounded-xl"
-                            style={{ maxHeight: "240px", objectFit: "contain" }}
-                        />
-                    ) : (
+                {imageDataUrls.length > 0 ? (
+                    <div className="w-full flex flex-col gap-2">
+                        <div className="w-full grid grid-cols-3 gap-2">
+                            {imageDataUrls.map((url, idx) => (
+                                <div
+                                    key={idx}
+                                    className="relative rounded-xl overflow-hidden ui-placeholder-gradient"
+                                    style={{ aspectRatio: "1 / 1" }}
+                                >
+                                    <img
+                                        src={url}
+                                        alt={`preview-${idx + 1}`}
+                                        className="w-full h-full"
+                                        style={{ objectFit: "cover" }}
+                                    />
+                                    <button
+                                        type="button"
+                                        onClick={(e) => { e.stopPropagation(); removeImageAt(idx); }}
+                                        disabled={false}
+                                        className="absolute top-1 right-1 flex items-center justify-center rounded-full"
+                                        style={{ width: "22px", height: "22px", background: "rgba(0,0,0,0.55)", color: "#fff", fontSize: "12px", lineHeight: 1 }}
+                                        aria-label="移除图片"
+                                    >✕</button>
+                                </div>
+                            ))}
+                            {imageDataUrls.length < MAX_PHOTO_BATCH && (
+                                <button
+                                    type="button"
+                                    onClick={() => fileInputRef.current?.click()}
+                                    className="rounded-xl flex items-center justify-center ui-placeholder-gradient"
+                                    style={{ aspectRatio: "1 / 1" }}
+                                    aria-label="继续添加图片"
+                                >
+                                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--c-icon)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+                                        <line x1="12" y1="5" x2="12" y2="19" />
+                                        <line x1="5" y1="12" x2="19" y2="12" />
+                                    </svg>
+                                </button>
+                            )}
+                        </div>
+                        <div className="ts-12 text-center text-[var(--c-icon)]">已选 {imageDataUrls.length} 张（最多 {MAX_PHOTO_BATCH} 张）</div>
+                    </div>
+                ) : (
+                    <div
+                        className="w-full rounded-xl flex items-center justify-center ui-placeholder-gradient overflow-hidden cursor-pointer relative"
+                        style={{ minHeight: "120px" }}
+                        onClick={() => fileInputRef.current?.click()}
+                    >
                         <div className="flex flex-col items-center gap-2 py-6">
                             <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="var(--c-icon)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
                                 <line x1="12" y1="5" x2="12" y2="19" />
                                 <line x1="5" y1="12" x2="19" y2="12" />
                             </svg>
-                            <span className="ts-12 text-[var(--c-icon)]">点击上传图片</span>
+                            <span className="ts-12 text-[var(--c-icon)]">点击上传图片（可多选，最多 {MAX_PHOTO_BATCH} 张）</span>
                         </div>
-                    )}
-                    <input
-                        ref={fileInputRef}
-                        type="file"
-                        accept="image/*"
-                        className="hidden"
-                        onChange={handleFileChange}
-                    />
-                </div>
+                    </div>
+                )}
+                <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    className="hidden"
+                    onChange={handleFileChange}
+                />
                 <div className="flex gap-3 w-full">
                     <button
                         onClick={onClose}
                         className="ui-btn ui-btn-ghost ui-btn-bordered-ghost flex-1"
                     >取消</button>
                     <button
-                        onClick={() => { if (canSend) onSend(desc.trim(), imageDataUrl!); }}
+                        onClick={() => { if (canSend) onSend(desc.trim(), imageDataUrls); }}
                         disabled={!canSend}
                         className="ui-btn ui-btn-success flex-1"
-                    >发送</button>
+                    >发送{imageDataUrls.length > 1 ? ` ${imageDataUrls.length} 张` : ""}</button>
                 </div>
             </div>
         </div>
