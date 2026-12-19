@@ -158,6 +158,8 @@ import { completePendingMcpOAuthCallback } from "@/lib/tool-executor";
 import { LayoutGrid, LoaderCircle, RefreshCw } from "lucide-react";
 
 const EMOJI_FONTS = '"Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", "Twemoji Mozilla"';
+// 颜文字 / 稀有文字兜底字体（按 unicode-range 只接管系统缺字的文字块，放在最前面保证一定能命中）
+const KAOMOJI_FALLBACK_FONT = '"FloatKaomojiFallback"';
 
 const ICON_LAYOUT_STORAGE_KEY = "ai_phone_icon_layout_v2";
 const ICON_LAYOUT_STORAGE_KEY_V1 = "ai_phone_icon_layout_v1";
@@ -1476,7 +1478,7 @@ export function DesktopShell({ initialThemeProfile, initialThemeAssets }: Deskto
   // This allows globalCustomCSS to override theme colors without !important
   const themeOverridesCSS = useMemo(() => {
     const { "--app-font-family": _removed, ...restOverrides } = cssOverrides;
-    const vars: string[] = [`  --app-font-family: ${resolvedFontFamily}, ${EMOJI_FONTS};`];
+    const vars: string[] = [`  --app-font-family: ${KAOMOJI_FALLBACK_FONT}, ${resolvedFontFamily}, ${EMOJI_FONTS};`];
     for (const [key, value] of Object.entries(restOverrides)) {
       if (key.startsWith("--") && value) vars.push(`  ${key}: ${value};`);
     }
@@ -1484,7 +1486,7 @@ export function DesktopShell({ initialThemeProfile, initialThemeAssets }: Deskto
   }, [cssOverrides, resolvedFontFamily]);
   const uploadedFontOverrideCSS = useMemo(() => {
     if (!fontDataUrl) return "";
-    const family = `${themeFontFamily}, ${EMOJI_FONTS}`;
+    const family = `${KAOMOJI_FALLBACK_FONT}, ${themeFontFamily}, ${EMOJI_FONTS}`;
     return [
       `:root {`,
       `  --app-font-family: ${family};`,

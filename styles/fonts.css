@@ -262,3 +262,149 @@
 .mem-picker-cover-letter {
   font-family: "Special Elite", cursive;
 }
+
+/* 颜文字 / 稀有文字兜底字体（系统字体缺字时用，避免豆腐块；仅按 unicode-range 命中对应文字） */
+@font-face {
+  font-family: "FloatKaomojiFallback";
+  src: url("/fonts/kaomoji/noto-sans-lao-lao-400-normal.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0E81-0EDF;
+}
+@font-face {
+  font-family: "FloatKaomojiFallback";
+  src: url("/fonts/kaomoji/noto-sans-thai-thai-400-normal.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0E01-0E5B;
+}
+@font-face {
+  font-family: "FloatKaomojiFallback";
+  src: url("/fonts/kaomoji/noto-sans-yi-yi-400-normal.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+A000-A48C, U+A490-A4C6;
+}
+@font-face {
+  font-family: "FloatKaomojiFallback";
+  src: url("/fonts/kaomoji/noto-sans-tibetan-tibetan-400-normal.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0F00-0FFF;
+}
+@font-face {
+  font-family: "FloatKaomojiFallback";
+  src: url("/fonts/kaomoji/noto-sans-oriya-oriya-400-normal.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0B01-0B77;
+}
+@font-face {
+  font-family: "FloatKaomojiFallback";
+  src: url("/fonts/kaomoji/noto-sans-gurmukhi-gurmukhi-400-normal.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0A01-0A76;
+}
+@font-face {
+  font-family: "FloatKaomojiFallback";
+  src: url("/fonts/kaomoji/noto-sans-malayalam-malayalam-400-normal.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0D00-0D7F;
+}
+@font-face {
+  font-family: "FloatKaomojiFallback";
+  src: url("/fonts/kaomoji/noto-sans-myanmar-myanmar-400-normal.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+1000-109F;
+}
+@font-face {
+  font-family: "FloatKaomojiFallback";
+  src: url("/fonts/kaomoji/noto-sans-armenian-armenian-400-normal.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0530-058F;
+}
+@font-face {
+  font-family: "FloatKaomojiFallback";
+  src: url("/fonts/kaomoji/noto-sans-canadian-aboriginal-canadian-aboriginal-400-normal.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+1400-167F, U+18B0-18F5;
+}
+@font-face {
+  font-family: "FloatKaomojiFallback";
+  src: url("/fonts/kaomoji/noto-sans-khmer-khmer-400-normal.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+1780-17FF, U+19E0-19FF;
+}
+@font-face {
+  font-family: "FloatKaomojiFallback";
+  src: url("/fonts/kaomoji/noto-sans-sinhala-sinhala-400-normal.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0D81-0DF4;
+}
+@font-face {
+  font-family: "FloatKaomojiFallback";
+  src: url("/fonts/kaomoji/noto-sans-tamil-tamil-400-normal.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0B82-0BFA;
+}
+@font-face {
+  font-family: "FloatKaomojiFallback";
+  src: url("/fonts/kaomoji/noto-sans-telugu-telugu-400-normal.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0C00-0C7F;
+}
+@font-face {
+  font-family: "FloatKaomojiFallback";
+  src: url("/fonts/kaomoji/noto-sans-kannada-kannada-400-normal.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0C80-0CF3;
+}
+@font-face {
+  font-family: "FloatKaomojiFallback";
+  src: url("/fonts/kaomoji/noto-sans-bengali-bengali-400-normal.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0980-09FE;
+}
+@font-face {
+  font-family: "FloatKaomojiFallback";
+  src: url("/fonts/kaomoji/noto-sans-devanagari-devanagari-400-normal.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0900-097F;
+}
+@font-face {
+  font-family: "FloatKaomojiFallback";
+  src: url("/fonts/kaomoji/noto-sans-georgian-georgian-400-normal.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+10A0-10FF, U+1C90-1CBA, U+2D00-2D2F;
+}
