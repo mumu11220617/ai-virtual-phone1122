@@ -272,6 +272,18 @@ export function ExtraTheatreApp({ onClose }: ExtraAppProps) {
 
   const handleStartNew = () => {
     if (!characterId) return;
+    // 忘点「保存为剧本」也不怕：开写时自动把这段番外要求存成一条剧本（内容重复就不重复存）
+    const autoRequirement = requirementDraft.trim();
+    if (autoRequirement) {
+      const alreadySaved = loadExtraScripts().some((script) => script.content.trim() === autoRequirement);
+      if (!alreadySaved) {
+        createExtraScript({
+          title: titleDraft.trim() || autoRequirement.slice(0, 12),
+          content: autoRequirement,
+          tags: ["自动保存"],
+        });
+      }
+    }
     const config: Partial<ExtraWorkConfig> = {
       wordTier: tier,
       autoTopUp,
@@ -309,6 +321,12 @@ export function ExtraTheatreApp({ onClose }: ExtraAppProps) {
     try {
       const result = await generateExtraChapter(activeWork, chapters, req, { signal: controller.signal });
       if (!result.content.trim()) throw new Error("模型没有返回内容，请重试。");
+      if (req) {
+        const duplicated = loadExtraScripts().some((script) => script.content.trim() === req);
+        if (!duplicated) {
+          createExtraScript({ title: `${activeWork.title} · 第${chapters.length + 1}节要求`.slice(0, 30), content: req, tags: ["自动保存"] });
+        }
+      }
       const addedChapter = addExtraChapter(activeWork.id, { requirement: req, content: result.content, model: result.model });
       setRequirement("");
       setVersion((v) => v + 1);
