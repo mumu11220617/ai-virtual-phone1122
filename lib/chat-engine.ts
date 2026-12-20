@@ -60,6 +60,7 @@ import { retrieveCoreMemoriesForPrompt, retrieveMemoriesForPrompt, resolveQueryE
 import { formatCoreMemories, formatLongTermMemories } from "./memory-injector";
 import { retrieveCognitionsForPrompt, formatCognitionBlock } from "./cognition-memory-builder";
 import { recallRelevantEvents, formatRecalledEventsBlock, syncEventVectorsForCharacter } from "./event-vector-store";
+import { buildEntityBridgeBlock } from "./knowledge-graph";
 import { maybeRunSummarization } from "./memory-summarizer";
 import { prepareShortTermContext } from "./short-term-assembler";
 import { parseActionTags, dispatchActions } from "./action-parser";
@@ -1938,6 +1939,7 @@ export async function buildChatPromptMessages(
         ? formatCognitionBlock(cognitionResults || [], character.name, userIdentity?.name || "用户", character.id)
         : "";
     const recalledEventsBlock = !session.isGroup ? formatRecalledEventsBlock(recalledEvents || []) : "";
+    const entityBridgeBlock = !session.isGroup ? buildEntityBridgeBlock(character.id, wbActivationContext) : "";
     const scheduleSummary = buildCalendarScheduleMarker("character", character.id, getWeekStartIso(now));
     const currentSchedule = getCurrentCalendarScheduleForPrompt("character", character.id, now);
     const musicOnlineHint = isNeteaseConfigured() ? "- 你可以推荐任何歌曲，系统会在线搜索并播放。不局限于用户本地音乐库。\n" : "\n";
@@ -2053,6 +2055,14 @@ export async function buildChatPromptMessages(
                 role: "system",
                 content: recalledEventsBlock,
                 _debugMeta: { marker: "event_recall" },
+            });
+        }
+        // 认知图谱 · 实体桥接：上下文里提到的实体名 → 相关三元组
+        if (entityBridgeBlock) {
+            llmMessages.push({
+                role: "system",
+                content: entityBridgeBlock,
+                _debugMeta: { marker: "knowledge_graph" },
             });
         }
     }

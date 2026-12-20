@@ -31,6 +31,9 @@ export type MemoryConfig = {
     cognitionTokenBudget: number;           // 认知注入 prompt 的 token 预算
     cognitionSummaryInterval: number;       // 每 N 条长期记忆触发一次认知沉淀
     cognitionPrompt: string;                // 认知沉淀提示词模板（{{char}} {{memories}} {{cognitions}}）
+    autoBuildTripleEnabled: boolean;        // 是否自动从长期记忆抽取实体关系三元组（知识图谱）
+    tripleSummaryInterval: number;          // 每 N 条新长期记忆抽取一次三元组
+    triplePrompt: string;                   // 三元组抽取提示词模板（{{char}} {{memories}} {{triples}}）
     summarizationPrompt: string;            // user-editable prompt template for memory summarization
     coreMemoryPrompt: string;               // user-editable prompt template for core-memory extraction
     vnSummaryPrompt: string;                // user-editable prompt for VN chapter summarization
@@ -128,6 +131,26 @@ export const DEFAULT_COGNITION_PROMPT = `你是一个「认知沉淀」助手：
 
 认知清单：`;
 
+export const DEFAULT_TRIPLE_PROMPT = `你是「知识图谱」抽取助手：从下面这些长期记忆里抽出实体关系三元组（主体 | 关系 | 客体）。
+
+角色：{{char}}
+
+长期记忆：
+{{memories}}
+
+已有三元组（避免重复，可更新）：
+{{triples}}
+
+要求：
+- 只抽明确、稳定、以后可能用得上的事实关系（人物、地点、店/物、宠物、学校/工作、生日/纪念日、爱好等）
+- 每条一行，格式：主体 | 关系 | 客体
+- 关系用简短词，例如：是…的朋友 / 住在 / 去了 / 喜欢 / 讨厌 / 在…工作 / 养了 / 生日是 / 属于
+- 指代 user 时写「用户」；具体名字照抄原文
+- 不要写推测，不要写“可能”
+- 输出 0~10 条；不要标题、不要解释
+
+三元组：`;
+
 export const DEFAULT_MEMORY_CONFIG: MemoryConfig = {
     autoSummarizeEnabled: true,
     autoBuildCoreEnabled: true,
@@ -142,6 +165,9 @@ export const DEFAULT_MEMORY_CONFIG: MemoryConfig = {
     cognitionTokenBudget: 3000,
     cognitionSummaryInterval: 5,
     cognitionPrompt: DEFAULT_COGNITION_PROMPT,
+    autoBuildTripleEnabled: true,
+    tripleSummaryInterval: 5,
+    triplePrompt: DEFAULT_TRIPLE_PROMPT,
     summarizationPrompt: DEFAULT_SUMMARIZATION_PROMPT,
     coreMemoryPrompt: DEFAULT_CORE_MEMORY_PROMPT,
     vnSummaryPrompt: "",

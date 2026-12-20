@@ -22,6 +22,7 @@ import { generateEmbedding, resolveEmbeddingModel } from "./memory-embedding";
 import { simpleLLMCall } from "./api-helpers";
 import { maybeRunCoreMemoryPipeline } from "./core-memory-builder";
 import { maybeRunCognitionPipeline } from "./cognition-memory-builder";
+import { maybeRunTripleExtraction } from "./knowledge-graph";
 
 /** Per-character lock to prevent concurrent summarization. */
 const summarizingSet = new Set<string>();
@@ -184,6 +185,8 @@ export async function runSummarizationPipeline(
     // L1 认知沉淀：每 N 条长期记忆把相处沉淀成「角色对用户的认知」
     incrementCognitionCounter(characterId);
     await maybeRunCognitionPipeline(characterId, characterName);
+    // 认知图谱：实体关系三元组（每 N 条新长期记忆抽取一次）
+    await maybeRunTripleExtraction(characterId, characterName);
 
     console.log(`[MemorySummarizer] Summarized ${allEntries.length} entries → 1 long-term memory`);
     return { success: true };

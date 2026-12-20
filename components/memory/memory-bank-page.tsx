@@ -26,6 +26,7 @@ import { deleteNativeTimelineEntry, loadNativeTimeline, type NativeTimelineEntry
 import { runSummarizationPipeline } from "@/lib/memory-summarizer";
 import { runCoreMemoryPipeline } from "@/lib/core-memory-builder";
 import { runCognitionPipeline, renderCognitionDisplay } from "@/lib/cognition-memory-builder";
+import { runTripleExtraction } from "@/lib/knowledge-graph";
 import { resolveAuxiliaryApiConfig, resolveUserIdentity, loadBindingConfig } from "@/lib/settings-storage";
 import { generateEmbedding, resolveEmbeddingModel } from "@/lib/memory-embedding";
 import { BINDING_ACCENTS } from "@/lib/ui-accent-colors";
@@ -420,6 +421,25 @@ export function MemoryBankPage({ view, selectedCharId, onSelectChar, onNotice }:
             showNotice("核心记忆重建失败: " + String(err));
         } finally {
             setRebuildingCore(false);
+        }
+    };
+
+    const handleManualExtractTriples = async () => {
+        if (!selectedCharId || distillingCognition) return;
+        setDistillingCognition(true);
+        try {
+            const result = await runTripleExtraction(selectedCharId, selectedChar?.name ?? "", { force: true });
+            if (result.success) {
+                showNotice(`知识图谱已抽取（新增 ${result.count ?? 0} 条三元组）`);
+                loadCharacterList();
+            } else {
+                showNotice(result.error || "三元组抽取失败");
+            }
+        } catch (err) {
+            console.error("[MemoryBank] Manual triple extraction failed:", err);
+            showNotice("三元组抽取失败: " + String(err));
+        } finally {
+            setDistillingCognition(false);
         }
     };
 
@@ -949,6 +969,23 @@ export function MemoryBankPage({ view, selectedCharId, onSelectChar, onNotice }:
                                     >
                                         <Brain size={12} className="mr-1" />
                                         {distillingCognition ? "处理中..." : "沉淀"}
+                                    </button>
+                                </div>
+                            </div>
+                            <div className="menu-item">
+                                <MemorySettingsIcon icon={Brain} color={BINDING_ACCENTS.embedding} />
+                                <div className="menu-label-group">
+                                    <span className="menu-label">知识图谱手动抽取</span>
+                                    <span className="menu-desc">从长期记忆抽取实体关系（主体｜关系｜客体）</span>
+                                </div>
+                                <div className="menu-right">
+                                    <button
+                                        className="ui-btn ui-btn-outline py-1 px-3 ts-12"
+                                        onClick={handleManualExtractTriples}
+                                        disabled={distillingCognition}
+                                    >
+                                        <Brain size={12} className="mr-1" />
+                                        {distillingCognition ? "处理中..." : "抽取"}
                                     </button>
                                 </div>
                             </div>
