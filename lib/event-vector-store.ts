@@ -7,6 +7,7 @@ import type { MemoryConfig } from "./memory-types";
 import { loadMemoryConfig } from "./memory-storage";
 import { resolveAuxiliaryApiConfig } from "./settings-storage";
 import { cosineSimilarity, generateEmbeddings, resolveEmbeddingModel } from "./memory-embedding";
+import { keywordScore, recencyWeight } from "./memory-ranking";
 import { loadNativeTimeline, filterTimelineByAllowedSources, type NativeTimelineEntry } from "./short-term-assembler";
 import { openIndexedDbAtLeast } from "./idb-open";
 
@@ -23,6 +24,13 @@ const SYNC_COOLDOWN_MS = 20_000;
 /** 单条事件送 embedding 的最大字数 */
 const EMBED_TEXT_LIMIT = 400;
 
+export type EventVectorEdge = {
+    /** 关联事件记录的 id（`${characterId}::${entryId}`） */
+    id: string;
+    /** 向量相似度 */
+    sim: number;
+};
+
 export type EventVectorRecord = {
     id: string;            // `${characterId}::${entryId}`
     characterId: string;
@@ -32,6 +40,8 @@ export type EventVectorRecord = {
     content: string;
     embedding: number[];
     createdAt: number;
+    /** 故事线边：和它相关（同一主题的延续/同一件事的不同片段）的邻居事件 */
+    edges?: EventVectorEdge[];
 };
 
 function hasBrowserApi(): boolean {
@@ -184,6 +194,18 @@ export async function syncEventVectorsForCharacter(characterId: string): Promise
         });
         if (records.length === 0) return 0;
 
+        // 故事线边：新事件按向量相似度连到已有的相关事件（top 3，相似度 ≥ 0.55）
+        const edgePool: EventVectorRecord[] = [...existing];
+        for (const record of records) {
+            const neighbors = edgePool
+                .map(other => ({ id: other.id, sim: cosineSimilarity(record.embedding, other.embedding) }))
+                .filter(item => item.sim >= 0.55)
+                .sort((a, b) => b.sim - a.sim)
+                .slice(0, 3);
+            record.edges = neighbors.length > 0 ? neighbors : undefined;
+            edgePool.push(record);
+        }
+
         await saveEventVectors(records);
 
         // 超过上限时删掉最旧的
@@ -219,18 +241,27 @@ export type EventRecallOptions = {
     minScore?: number;
     /** 最近多少条事件视为「已在近期上下文里」，不参与召回（避免重复） */
     excludeNewestCount?: number;
+    /** 当前上下文文本（用于关键词/实体桥接；没有 embedding 时也能靠它召回） */
+    query?: string;
+    /** 故事线 1 跳扩展最多补几条 */
+    expandTopN?: number;
 };
 
 /**
- * 按语义从事件向量库里召回「更早的相关回忆」。
- * 需要调用方已经算好 queryEmbedding（和长期记忆的 query embedding 复用同一次调用）。
+ * 从事件向量库里召回「更早的相关回忆」：
+ *   1) 混合打分（向量相似度 + 关键词/实体命中 + 新鲜度）
+ *   2) 故事线 1 跳扩展：被选中事件的「邻居」也一起浮上来（最多 expandTopN 条）
+ * queryEmbedding 由调用方算好（与长期记忆检索共用同一次调用）。
  */
 export async function recallRelevantEvents(
     characterId: string,
     queryEmbedding: number[] | null | undefined,
     options?: EventRecallOptions,
 ): Promise<RecalledEvent[]> {
-    if (!characterId || !queryEmbedding || queryEmbedding.length === 0) return [];
+    if (!characterId) return [];
+    const finalQuery = (options?.query || "").trim();
+    const hasEmbedding = Boolean(queryEmbedding && queryEmbedding.length > 0);
+    if (!hasEmbedding && !finalQuery) return [];
 
     const records = await loadEventVectors(characterId);
     if (records.length === 0) return [];
@@ -238,6 +269,8 @@ export async function recallRelevantEvents(
     const topK = options?.topK ?? 4;
     const minScore = options?.minScore ?? 0.35;
     const excludeNewestCount = options?.excludeNewestCount ?? 24;
+    const expandTopN = options?.expandTopN ?? 2;
+    const now = Date.now();
 
     const sortedByTime = [...records].sort((a, b) =>
         String(a.timestamp || "").localeCompare(String(b.timestamp || "")),
@@ -250,16 +283,42 @@ export async function recallRelevantEvents(
     if (candidates.length === 0) return [];
 
     const scored = candidates
-        .map(record => ({
-            record,
-            score: cosineSimilarity(queryEmbedding, record.embedding),
-        }))
-        .filter(item => item.score >= minScore)
+        .map(record => {
+            const sim = hasEmbedding ? cosineSimilarity(queryEmbedding!, record.embedding) : 0;
+            const kw = finalQuery ? keywordScore(finalQuery, record.content || "") : 0;
+            const recency = recencyWeight(record.timestamp, now);
+            let base: number;
+            if (hasEmbedding && finalQuery) base = 0.75 * sim + 0.25 * kw;
+            else if (hasEmbedding) base = sim;
+            else base = kw; // 纯关键词/实体桥接
+            const score = base * (0.7 + 0.3 * recency);
+            return { record, score, base };
+        })
+        .filter(item => item.base >= (hasEmbedding ? minScore : 0.25))
         .sort((a, b) => b.score - a.score)
         .slice(0, topK);
 
+    if (scored.length === 0) return [];
+
+    // 故事线 1 跳扩展：顺着「边」把相关邻居一起带出来
+    const byId = new Map(records.map(record => [record.id, record]));
+    const picked = new Map<string, { record: EventVectorRecord; score: number }>();
+    for (const item of scored) picked.set(item.record.id, item);
+    let expanded = 0;
+    for (const seed of scored) {
+        for (const edge of (seed.record.edges || [])) {
+            if (expanded >= expandTopN) break;
+            if (picked.has(edge.id) || recentIds.has(edge.id)) continue;
+            const neighbor = byId.get(edge.id);
+            if (!neighbor || edge.sim < 0.55) continue;
+            picked.set(neighbor.id, { record: neighbor, score: edge.sim * 0.8 });
+            expanded++;
+        }
+        if (expanded >= expandTopN) break;
+    }
+
     // 输出按时间升序（自然阅读顺序）
-    return scored
+    return Array.from(picked.values())
         .sort((a, b) => String(a.record.timestamp || "").localeCompare(String(b.record.timestamp || "")))
         .map(item => ({
             content: item.record.content,

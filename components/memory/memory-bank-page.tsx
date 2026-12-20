@@ -25,7 +25,7 @@ import { hydrateChatStorage } from "@/lib/chat-storage";
 import { deleteNativeTimelineEntry, loadNativeTimeline, type NativeTimelineEntry } from "@/lib/short-term-assembler";
 import { runSummarizationPipeline } from "@/lib/memory-summarizer";
 import { runCoreMemoryPipeline } from "@/lib/core-memory-builder";
-import { runCognitionPipeline } from "@/lib/cognition-memory-builder";
+import { runCognitionPipeline, renderCognitionDisplay } from "@/lib/cognition-memory-builder";
 import { resolveAuxiliaryApiConfig, resolveUserIdentity, loadBindingConfig } from "@/lib/settings-storage";
 import { generateEmbedding, resolveEmbeddingModel } from "@/lib/memory-embedding";
 import { BINDING_ACCENTS } from "@/lib/ui-accent-colors";
@@ -696,12 +696,16 @@ export function MemoryBankPage({ view, selectedCharId, onSelectChar, onNotice }:
                                 </div>
                             </div>
                             <div className="ts-12 leading-[1.7]">
-                                {expandedId === entry.id
-                                    ? entry.content
-                                    : entry.content.length > 100
-                                        ? entry.content.slice(0, 100) + "..."
-                                        : entry.content
-                                }
+                                {(() => {
+                                    const text = type === "cognition"
+                                        ? renderCognitionDisplay(entry.content, selectedCharId, resolveUserIdentity(selectedCharId, "chat")?.name || "用户")
+                                        : entry.content;
+                                    return expandedId === entry.id
+                                        ? text
+                                        : text.length > 100
+                                            ? text.slice(0, 100) + "..."
+                                            : text;
+                                })()}
                             </div>
                         </div>
                     ))

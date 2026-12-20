@@ -1926,7 +1926,7 @@ export async function buildChatPromptMessages(
         retrieveCoreMemoriesForPrompt(character.id, memConfig).catch(() => null),
         retrieveCognitionsForPrompt(character.id, memConfig).catch(() => []),
         !session.isGroup
-            ? recallRelevantEvents(character.id, queryEmbedding, { topK: 4 }).catch(() => [])
+            ? recallRelevantEvents(character.id, queryEmbedding, { topK: 4, query: wbActivationContext }).catch(() => [])
             : Promise.resolve([]),
         buildMusicLocalMacro(),
         buildMusicCloudMacro(),
@@ -1935,7 +1935,7 @@ export async function buildChatPromptMessages(
     const longTermMemories = memResults ? formatLongTermMemories(memResults) : "";
     const coreMemories = coreResults ? formatCoreMemories(coreResults) : "";
     const cognitionBlock = !session.isGroup
-        ? formatCognitionBlock(cognitionResults || [], character.name, userIdentity?.name || "用户")
+        ? formatCognitionBlock(cognitionResults || [], character.name, userIdentity?.name || "用户", character.id)
         : "";
     const recalledEventsBlock = !session.isGroup ? formatRecalledEventsBlock(recalledEvents || []) : "";
     const scheduleSummary = buildCalendarScheduleMarker("character", character.id, getWeekStartIso(now));

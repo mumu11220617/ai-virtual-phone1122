@@ -17,6 +17,7 @@ import {
     setLastCognitionSummarizedTimestamp,
 } from "./memory-storage";
 import { resolveAuxiliaryApiConfig } from "./settings-storage";
+import { loadRelationshipProfile } from "./relationship-storage";
 import { simpleLLMCall } from "./api-helpers";
 import { textSimilarity } from "./memory-ranking";
 
@@ -194,18 +195,51 @@ export async function retrieveCognitionsForPrompt(
     }
 }
 
-/** 认知原文里用「TA」指代用户；注入 prompt 时换成 user 的名字，避免角色把 TA 当成自己 */
-function replaceTaPlaceholder(text: string, userName: string): string {
-    if (!userName || userName === "TA") return text;
-    return text.replace(/(^|[^A-Za-z])TA(?![A-Za-z])/g, (_match, prefix: string) => `${prefix}${userName}`);
+/** 认知里提到用户该用什么称呼：优先用「关系档案」里角色对 user 的称呼（会随关系变化），否则用 user 名字 */
+export function resolveCognitionDisplayTerm(
+    characterId: string | undefined,
+    userName: string,
+): string {
+    const name = (userName || "").trim() || "用户";
+    if (!characterId) return name;
+    try {
+        const profile = loadRelationshipProfile(characterId);
+        const callUser = profile?.callUser?.trim();
+        return callUser || name;
+    } catch {
+        return name;
+    }
+}
+
+/**
+ * 把认知原文里的占位符渲染成人称：
+ * 新产生的认知写 {{user}}；旧数据里的「TA」也一并兼容替换。
+ */
+export function applyCognitionNames(text: string, displayTerm: string): string {
+    let out = String(text || "");
+    if (!displayTerm) return out;
+    out = out.replace(/\{\{\s*user\s*\}\}/gi, displayTerm);
+    out = out.replace(/(^|[^A-Za-z])TA(?![A-Za-z])/g, (_match, prefix: string) => `${prefix}${displayTerm}`);
+    return out;
+}
+
+/** 记忆库等界面展示认知时用：把 {{user}} / TA 渲染成当前称呼 */
+export function renderCognitionDisplay(content: string, characterId: string | undefined, userName: string): string {
+    return applyCognitionNames(content, resolveCognitionDisplayTerm(characterId, userName));
 }
 
 /** 把认知条目格式化成注入 prompt 的系统段落 */
-export function formatCognitionBlock(entries: MemoryEntry[], characterName: string, userName: string): string {
+export function formatCognitionBlock(
+    entries: MemoryEntry[],
+    characterName: string,
+    userName: string,
+    characterId?: string,
+): string {
     if (entries.length === 0) return "";
+    const displayTerm = resolveCognitionDisplayTerm(characterId, userName);
     const lines: string[] = [
-        `【你对 ${userName} 的认知 · 潜意识底色】（${characterName} 自己长期相处沉淀下来的理解，不是 ${userName} 自述的模板；下面提到的「${userName}」都是 user 本人，不是你自己）`,
-        ...entries.map(entry => `- ${replaceTaPlaceholder(entry.content || "", userName)}`),
+        `【你对 ${displayTerm} 的认知 · 潜意识底色】（${characterName} 自己长期相处沉淀下来的理解，不是 ${displayTerm} 自述的模板；下面提到的「${displayTerm}」都是 user 本人，不是你自己）`,
+        ...entries.map(entry => `- ${applyCognitionNames(entry.content || "", displayTerm)}`),
         "使用方式：这些认知会自然影响你怎么看她、怎么接话、主动程度和情感距离——别生硬念出来，也别说「根据认知/记录」；随着相处，它们会慢慢更新。",
     ];
     return lines.join("\n");
