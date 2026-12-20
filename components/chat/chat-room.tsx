@@ -2824,8 +2824,16 @@ export function ChatRoom({ session, onBack, onDeleted }: ChatRoomProps) {
 
     // 线下模式同样支持 [[ACTION:WEDDING | ...]] / [[LIFE:...]] / [[ACTION:TRANSFER | 金额 | 留言]]：
     // 派发后把标签从正文剥掉；TRANSFER 在线上聊天落成一张转账卡（可在线上收款）。
-    const handleOfflineWeddingActions = (rawText: string): string => {
+    const handleOfflineWeddingActions = (rawText: string, fullRawText?: string): string => {
         const { cleanText, actions } = parseActionTags(rawText);
+        // 模型有时把指令写在 </content> 外面（rawText 只是 <content> 里的正文）——
+        // 再从整段原始输出里捡一遍漏掉的指令，避免「正文改了口但没记档」。
+        if (fullRawText && fullRawText.trim() && fullRawText.trim() !== rawText.trim()) {
+            const extra = parseActionTags(fullRawText).actions.filter(action =>
+                !actions.some(existing => existing.type === action.type && existing.content === action.content),
+            );
+            if (extra.length > 0) actions.push(...extra);
+        }
         const transferActions: ActionTag[] = [];
         const otherActions: ActionTag[] = [];
         for (const action of actions) {
@@ -4357,7 +4365,7 @@ export function ChatRoom({ session, onBack, onDeleted }: ChatRoomProps) {
                 if (!isCurrentOfflineRun()) return;
                 const rawAssistant = result.content.trim() || result.rawText.trim();
                 if (!rawAssistant) throw new Error("AI 没有返回线下正文");
-                const assistantContent = session.isGroup ? rawAssistant : handleOfflineWeddingActions(rawAssistant);
+                const assistantContent = session.isGroup ? rawAssistant : handleOfflineWeddingActions(rawAssistant, result.rawText);
                 if (!result.summary.trim()) showChatToast(`未提取到 <${result.summaryTag}> 摘要`);
                 const saved = appendChatOfflineTurn({
                     sessionId: session.id,
@@ -4509,7 +4517,7 @@ export function ChatRoom({ session, onBack, onDeleted }: ChatRoomProps) {
             if (!isCurrentOfflineRun()) return;
             const rawAssistant = result.content.trim() || result.rawText.trim();
             if (!rawAssistant) throw new Error("AI 没有返回线下正文");
-            const assistantContent = session.isGroup ? rawAssistant : handleOfflineWeddingActions(rawAssistant);
+            const assistantContent = session.isGroup ? rawAssistant : handleOfflineWeddingActions(rawAssistant, result.rawText);
             if (!result.summary.trim()) showChatToast(`未提取到 <${result.summaryTag}> 摘要`);
             const saved = appendChatOfflineTurn({
                 sessionId: session.id,
