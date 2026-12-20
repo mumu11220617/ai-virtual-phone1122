@@ -4,9 +4,9 @@ import {
   loadApiConfigs,
   loadBindingConfig,
   loadPresets,
+  loadUserIdentities,
   loadWorldBooks,
   resolveBinding,
-  resolveUserIdentity,
 } from "./settings-storage";
 import type { ApiConfig, BindingSlot, PresetConfig, WorldBookConfig } from "./settings-types";
 import { assemblePromptPayload, type LLMMessage } from "./llm-prompt-assembler";
@@ -84,6 +84,17 @@ function isPromptEnabledForDisplay(preset: PresetConfig, prompt: { identifier: s
   const orderEntry = preset.prompt_order?.find((entry) => entry.identifier === prompt.identifier);
   if (orderEntry) return orderEntry.enabled;
   return prompt.enabled !== false;
+}
+
+function resolveExtraUserIdentity(characterId: string) {
+  const identities = loadUserIdentities();
+  if (identities.length === 0) return null;
+  const slot = resolveExtraFollowSlot(characterId);
+  if (slot.userIdentityId) {
+    const hit = identities.find((item) => item.id === slot.userIdentityId);
+    if (hit) return hit;
+  }
+  return identities[0];
 }
 
 function resolveCharacter(characterId: string) {
@@ -317,7 +328,7 @@ async function buildExtraMessages(
   requirement: string
 ): Promise<{ messages: LLMMessage[]; preset: PresetConfig | null; apiConfig: ApiConfig }> {
   const character = resolveCharacter(work.characterId);
-  const userIdentity = resolveUserIdentity(work.characterId, "story") ?? resolveUserIdentity();
+  const userIdentity = resolveExtraUserIdentity(work.characterId);
   const apiConfig = resolveExtraApi(work.characterId, work.config.apiConfigId);
   const basePreset = resolveExtraPreset(work.characterId, work.config.presetId);
   const preset = basePreset ? filterPresetPrompts(basePreset, work.config.presetPromptIds) : null;
@@ -352,7 +363,7 @@ async function buildExtraMessages(
     regexes: [],
     userIdentity,
     appId: "story",
-    appTags: ["story", "chat"],
+    appTags: ["story", "chat", "text"],
     coreMemories,
     longTermMemories,
     worldBookActivationContext: wbActivationContext,
@@ -388,7 +399,7 @@ export async function generateExtraChapter(
 ): Promise<ExtraGenerateResult> {
   const character = resolveCharacter(work.characterId);
   const { messages, preset, apiConfig } = await buildExtraMessages(work, chapters, requirement);
-  const userIdentity = resolveUserIdentity(work.characterId, "story") ?? resolveUserIdentity();
+  const userIdentity = resolveExtraUserIdentity(work.characterId);
   const meta = { characterName: character.name, userName: userIdentity?.name || "用户" };
 
   let content = await sendLLMRequestPreferStream(apiConfig, preset, messages, [], meta, {
@@ -444,7 +455,7 @@ export async function generateExtraChapter(
 
 async function callExtraSummaryLlm(work: ExtraWork, prompt: string): Promise<string> {
   const character = resolveCharacter(work.characterId);
-  const userIdentity = resolveUserIdentity(work.characterId, "story") ?? resolveUserIdentity();
+  const userIdentity = resolveExtraUserIdentity(work.characterId);
   const apiConfig = resolveExtraApi(work.characterId, work.config.apiConfigId);
   const basePreset = resolveExtraPreset(work.characterId, work.config.presetId);
   const preset = basePreset ? filterPresetPrompts(basePreset, work.config.presetPromptIds) : null;

@@ -395,6 +395,9 @@ export function ExtraTheatreApp({ onClose, initialCharacterId }: ExtraAppProps) 
     setGenerating(true);
     const controller = new AbortController();
     abortRef.current = controller;
+    // 重新生成：先把这一节旧正文清掉（她要求旧内容不该还留着）
+    updateExtraChapter(last.id, { content: "" });
+    setVersion((v) => v + 1);
     try {
       const before = chapters.filter((chapter) => chapter.id !== last.id);
       const result = await generateExtraChapter(activeWork, before, last.requirement || "", { signal: controller.signal });
@@ -1409,7 +1412,9 @@ export function ExtraTheatreApp({ onClose, initialCharacterId }: ExtraAppProps) 
                 srcDoc={chapter.content}
               />
             ) : (
-              <div className="extra-chapter-content">{stripThinkForDisplay(chapter.content)}</div>
+              generating && chapters[chapters.length - 1]?.id === chapter.id && !chapter.content.trim()
+                ? <div className="extra-generating"><Loader2 size={15} className="extra-spin" /><span>正在重新生成这一节…</span></div>
+                : <div className="extra-chapter-content">{stripThinkForDisplay(chapter.content)}</div>
             )}
           </div>
         ))}
