@@ -3898,3 +3898,65 @@
 @keyframes diary-generating-spin {
   to { transform: rotate(360deg); }
 }
+
+/* ── 定时写日记：状态与选中更清楚 ── */
+.diary-entry-toggle-row input[type="checkbox"] {
+  width: 22px;
+  height: 22px;
+  flex: 0 0 auto;
+  margin: 0;
+  accent-color: #2b241c;
+}
+
+.diary-entry-timer-state {
+  margin: -6px 0 12px;
+  font-size: calc(13px*var(--app-text-scale,1));
+  line-height: 1.35;
+  color: rgba(52, 39, 29, 0.62);
+}
+
+.diary-entry-timer-selected {
+  margin: 2px 0 12px;
+  font-size: calc(13px*var(--app-text-scale,1));
+  line-height: 1.4;
+  color: rgba(52, 39, 29, 0.78);
+  word-break: break-word;
+}
+
+.diary-entry-timer-selected.is-empty {
+  color: rgba(52, 39, 29, 0.48);
+}
+
+.diary-entry-character-grid button {
+  position: relative;
+}
+
+.diary-entry-character-grid button.is-selected > span {
+  border-color: #2b241c;
+  box-shadow: 0 0 0 2px #2b241c, 0 2px 5px rgba(56, 45, 27, 0.11);
+}
+
+.diary-entry-character-grid button.is-selected::after {
+  content: "✓";
+  position: absolute;
+  top: -4px;
+  right: 2px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #2b241c;
+  color: #ffffff;
+  font-size: 11px;
+  line-height: 18px;
+  text-align: center;
+  pointer-events: none;
+}
+
+.diary-entry-character-grid button:not(.is-selected) > span {
+  opacity: 0.5;
+}
+
+.diary-entry-character-grid button.is-selected strong {
+  font-weight: 700;
+  color: #34271d;
+}

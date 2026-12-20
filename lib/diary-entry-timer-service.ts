@@ -31,9 +31,8 @@ function dispatchEntriesUpdated(createdCount: number, failedCount: number): void
 }
 
 function resolveTimerTargets(settings: DiaryEntryTimerSettings, characters: Character[]): Character[] {
-  const scheduledIds = settings.characterIds.length > 0
-    ? settings.characterIds
-    : characters.map(character => character.id);
+  // 只给「明确选中」的角色写；没选 / 选中的角色已被删除时，不写任何角色。
+  const scheduledIds = settings.characterIds.length > 0 ? settings.characterIds : [];
   const uniqueIds = Array.from(new Set(scheduledIds.filter(Boolean)));
   return uniqueIds
     .map(characterId => characters.find(character => character.id === characterId))
@@ -126,17 +125,13 @@ function handleVisibilityChange(): void {
   void runDiaryEntryTimerCheck();
 }
 
-function handleSettingsUpdated(): void {
-  void runDiaryEntryTimerCheck();
-}
-
 export function startDiaryEntryTimerService(): void {
   if (typeof window === "undefined" || stopInterval) return;
   stopInterval = bgSetInterval(() => {
     void runDiaryEntryTimerCheck();
   }, CHECK_INTERVAL_MS);
   document.addEventListener("visibilitychange", handleVisibilityChange);
-  window.addEventListener(DIARY_ENTRY_TIMER_SETTINGS_UPDATED_EVENT, handleSettingsUpdated);
+  // 注意：改设置（勾选/取消定时角色）不再立刻触发检查，避免「一点角色就开始写日记」。
   void runDiaryEntryTimerCheck();
 }
 
@@ -147,5 +142,4 @@ export function stopDiaryEntryTimerService(): void {
   }
   if (typeof window === "undefined") return;
   document.removeEventListener("visibilitychange", handleVisibilityChange);
-  window.removeEventListener(DIARY_ENTRY_TIMER_SETTINGS_UPDATED_EVENT, handleSettingsUpdated);
 }

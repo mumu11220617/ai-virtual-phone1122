@@ -262,6 +262,41 @@ export function DiaryEntriesApp({ onBack, onNotice }: DiaryEntriesAppProps) {
     window.dispatchEvent(new CustomEvent(DIARY_ENTRY_TIMER_SETTINGS_UPDATED_EVENT));
   }, [settings]);
 
+  // 改定时设置时：新选中的角色 / 刚打开定时，都从「现在」开始计时，
+  // 首篇要等一个间隔后才会写 —— 避免勾一下角色就立刻开始写日记。
+  const updateTimerSettings = useCallback((next: DiaryEntryTimerSettings) => {
+    setSettings(prev => {
+      const nowIso = new Date().toISOString();
+      const stampIds = new Set<string>();
+      if (next.enabled) {
+        const enabledNow = !prev.enabled;
+        for (const id of next.characterIds) {
+          if (enabledNow || !prev.characterIds.includes(id)) stampIds.add(id);
+        }
+      }
+      if (stampIds.size === 0) return next;
+      return {
+        ...next,
+        lastRunAtByCharacter: {
+          ...next.lastRunAtByCharacter,
+          ...Object.fromEntries(Array.from(stampIds).map(id => [id, nowIso])),
+        },
+      };
+    });
+  }, []);
+
+  // 清理已删除角色的残留定时 id（不然「已选 N 个」对不上人）
+  useEffect(() => {
+    if (characters.length === 0) return;
+    const validIds = settings.characterIds.filter(id => characters.some(character => character.id === id));
+    if (validIds.length !== settings.characterIds.length) {
+      setSettings(prev => ({
+        ...prev,
+        characterIds: prev.characterIds.filter(id => characters.some(character => character.id === id)),
+      }));
+    }
+  }, [characters, settings.characterIds]);
+
   useEffect(() => {
     const handleEntriesUpdated = () => {
       refreshEntries();
@@ -731,7 +766,7 @@ export function DiaryEntriesApp({ onBack, onNotice }: DiaryEntriesAppProps) {
           characters={characters}
           settings={settings}
           generatingCharacterIds={generatingCharacterIds}
-          onChange={setSettings}
+          onChange={updateTimerSettings}
           onClose={() => setTimerSettingsOpen(false)}
         />
       ) : null}
@@ -1002,6 +1037,8 @@ function DiaryEntryTimerSettingsPanel({ characters, settings, generatingCharacte
   onClose: () => void;
 }) {
   const busy = generatingCharacterIds.length > 0;
+  const validSelectedIds = settings.characterIds.filter(id => characters.some(character => character.id === id));
+  const selectedNames = characters.filter(character => validSelectedIds.includes(character.id)).map(character => character.name);
 
   const toggleTimerCharacter = (characterId: string) => {
     onChange({
@@ -1018,7 +1055,7 @@ function DiaryEntryTimerSettingsPanel({ characters, settings, generatingCharacte
         <header>
           <div>
             <h2>定时写日记</h2>
-            <p>默认一天一次；未选择角色时，会按全部角色处理。</p>
+            <p>只给选中的角色写；没选角色就不会自动写。</p>
           </div>
           <button type="button" className="diary-icon-btn" onClick={onClose} aria-label="关闭">
             <X size={18} />
@@ -1049,14 +1086,25 @@ function DiaryEntryTimerSettingsPanel({ characters, settings, generatingCharacte
           </label>
         </div>
 
+        <p className="diary-entry-timer-state">
+          {settings.enabled
+            ? `已开启 · 每 ${settings.intervalHours} 小时写一次（新选的角色从下一个间隔开始写）`
+            : "已关闭 · 不会自动写"}
+        </p>
+
         <section className="diary-entry-character-section">
           <div className="diary-entry-section-title">
-            <strong>定时角色</strong>
-            <span>{settings.characterIds.length ? `已选 ${settings.characterIds.length} 个` : "默认全部"}</span>
+            <strong>定时角色（点头像选中 / 取消）</strong>
+            <span>{validSelectedIds.length ? `已选 ${validSelectedIds.length} 个` : "未选"}</span>
           </div>
+          {selectedNames.length > 0 ? (
+            <p className="diary-entry-timer-selected">已选：{selectedNames.join("、")}</p>
+          ) : (
+            <p className="diary-entry-timer-selected is-empty">还没有选角色 —— 现在点谁都不会立刻写日记。</p>
+          )}
           <CharacterAvatarGrid
             characters={characters}
-            selectedIds={settings.characterIds}
+            selectedIds={validSelectedIds}
             busyIds={generatingCharacterIds}
             disabled={busy}
             onToggle={toggleTimerCharacter}
