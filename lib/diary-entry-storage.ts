@@ -254,6 +254,16 @@ export function deleteDiaryEntry(id: string): void {
   saveDiaryEntries(loadDiaryEntries().filter(entry => entry.id !== id));
 }
 
+/** 删除某个角色（含已删除角色）的全部日记，返回删除的条数 */
+export function deleteDiaryEntriesByCharacter(characterId: string): number {
+  if (!characterId) return 0;
+  const entries = loadDiaryEntries();
+  const remaining = entries.filter(entry => entry.characterId !== characterId);
+  const removed = entries.length - remaining.length;
+  if (removed > 0) saveDiaryEntries(remaining);
+  return removed;
+}
+
 export function loadDiaryEntryTimerSettings(): DiaryEntryTimerSettings {
   if (typeof window === "undefined") return DEFAULT_DIARY_ENTRY_TIMER_SETTINGS;
   try {

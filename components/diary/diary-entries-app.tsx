@@ -14,6 +14,7 @@ import {
 } from "@/lib/diary-entry-timer-service";
 import {
   createDiaryEntry,
+  deleteDiaryEntriesByCharacter,
   deleteDiaryEntry,
   loadDiaryEntries,
   loadDiaryEntryFontAssetId,
@@ -122,6 +123,7 @@ export function DiaryEntriesApp({ onBack, onNotice }: DiaryEntriesAppProps) {
   const [fontPanelOpen, setFontPanelOpen] = useState(false);
   const [activeEntry, setActiveEntry] = useState<DiaryEntry | null>(null);
   const [deleteCandidateEntry, setDeleteCandidateEntry] = useState<DiaryEntry | null>(null);
+  const [deleteCandidateBook, setDeleteCandidateBook] = useState<DiaryBook | null>(null);
   const [activeCharacterId, setActiveCharacterId] = useState<string | null>(null);
   const [localGeneratingIds, setGeneratingCharacterIds] = useState<string[]>([]);
   const [diaryFontAssetId, setDiaryFontAssetId] = useState<string | null>(() => loadDiaryEntryFontAssetId());
@@ -238,6 +240,16 @@ export function DiaryEntriesApp({ onBack, onNotice }: DiaryEntriesAppProps) {
     setDeleteCandidateEntry(current => current?.id === entry.id ? null : current);
     refreshEntries();
     notify(`已删除 ${entry.characterName} 的日记。`);
+  }, [notify, refreshEntries]);
+
+  const deleteBook = useCallback((book: DiaryBook) => {
+    const removed = deleteDiaryEntriesByCharacter(book.characterId);
+    setDeleteCandidateBook(null);
+    setActiveCharacterId(current => current === book.characterId ? null : current);
+    setDeleteCandidateEntry(current => current?.characterId === book.characterId ? null : current);
+    setActiveEntry(current => current?.characterId === book.characterId ? null : current);
+    refreshEntries();
+    notify(`已删除 ${book.characterName} 的 ${removed} 篇日记。`);
   }, [notify, refreshEntries]);
 
   useEffect(() => {
@@ -619,6 +631,17 @@ export function DiaryEntriesApp({ onBack, onNotice }: DiaryEntriesAppProps) {
           onChange={handleDiaryFontUpload}
         />
         <span className="diary-entry-header-actions">
+          {activeBook && (
+            <button
+              type="button"
+              className="note-wall-menu-btn"
+              onClick={() => setDeleteCandidateBook(activeBook)}
+              aria-label="删除这本手记"
+              title="删除这本手记"
+            >
+              <Trash2 size={18} strokeWidth={1.8} />
+            </button>
+          )}
           <button
             type="button"
             className="note-wall-menu-btn diary-font-upload-btn"
@@ -734,7 +757,11 @@ export function DiaryEntriesApp({ onBack, onNotice }: DiaryEntriesAppProps) {
       ) : null}
 
       {activeEntry ? (
-        <DiaryEntryDetail entry={activeEntry} onClose={() => setActiveEntry(null)} />
+        <DiaryEntryDetail
+          entry={activeEntry}
+          onClose={() => setActiveEntry(null)}
+          onDelete={() => setDeleteCandidateEntry(activeEntry)}
+        />
       ) : null}
 
       {deleteCandidateEntry ? (
@@ -756,6 +783,34 @@ export function DiaryEntriesApp({ onBack, onNotice }: DiaryEntriesAppProps) {
               <button type="button" className="nw-danger-btn" onClick={() => deleteEntry(deleteCandidateEntry)}>
                 <span className="note-wall-primary-content">
                   <span>删除</span>
+                </span>
+              </button>
+            </div>
+          </section>
+        </div>
+      ) : null}
+
+      {deleteCandidateBook ? (
+        <div
+          className="nw-modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="diary-book-delete-title"
+          onClick={() => setDeleteCandidateBook(null)}
+        >
+          <section className="nw-delete-confirm" onClick={event => event.stopPropagation()}>
+            <div className="nw-delete-confirm-icon">
+              <Trash2 size={24} strokeWidth={1.8} />
+            </div>
+            <h2 id="diary-book-delete-title">删除这本手记</h2>
+            <p>
+              「{deleteCandidateBook.characterName}」的全部 {deleteCandidateBook.entries.length} 篇日记都会被删除，且不可恢复。
+            </p>
+            <div>
+              <button type="button" className="nw-secondary-btn" onClick={() => setDeleteCandidateBook(null)}>取消</button>
+              <button type="button" className="nw-danger-btn" onClick={() => deleteBook(deleteCandidateBook)}>
+                <span className="note-wall-primary-content">
+                  <span>删除整本</span>
                 </span>
               </button>
             </div>
@@ -1113,7 +1168,7 @@ function CharacterAvatarGrid({ characters, selectedIds, busyIds, disabled, onTog
   );
 }
 
-function DiaryEntryDetail({ entry, onClose }: { entry: DiaryEntry; onClose: () => void }) {
+function DiaryEntryDetail({ entry, onClose, onDelete }: { entry: DiaryEntry; onClose: () => void; onDelete: () => void }) {
   const markers = getEntryMarkers(entry);
   return (
     <div className="nw-modal-backdrop" role="dialog" aria-modal="true" onClick={onClose}>
@@ -1128,7 +1183,10 @@ function DiaryEntryDetail({ entry, onClose }: { entry: DiaryEntry; onClose: () =
               <h2>{entry.title}</h2>
             </div>
             <div className="diary-entry-detail-top">
-              <button type="button" onClick={onClose}>关闭</button>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 14 }}>
+                <button type="button" onClick={onDelete} style={{ color: "#b4233b" }}>删除</button>
+                <button type="button" onClick={onClose}>关闭</button>
+              </span>
               {markers.length > 0 ? (
                 <span className="diary-entry-detail-markers">
                   {markers.map(marker => <span key={marker} className="diary-entry-marker">{marker}</span>)}
