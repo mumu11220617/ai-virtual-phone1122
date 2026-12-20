@@ -14,6 +14,7 @@ import {
 } from "@/lib/relationship-storage";
 import {
     RELATIONSHIP_STAGES,
+    RELATIONSHIP_INSIGHT_KINDS,
     getRelationshipStageLabel,
     getRelationshipStageHint,
     getRelationshipDays,
@@ -61,6 +62,7 @@ export function RelationshipProfileCard({ characterId }: { characterId: string }
                 ...profile,
                 milestones: (profile.milestones || []).map(item => ({ ...item })),
                 callVariants: (profile.callVariants || []).map(item => ({ ...item })),
+                insights: (profile.insights || []).map(item => ({ ...item })),
             }
             : createEmptyRelationshipProfile(characterId);
         setDraft(base);
@@ -78,6 +80,7 @@ export function RelationshipProfileCard({ characterId }: { characterId: string }
             ...draft,
             milestones: (draft.milestones || []).filter(item => item.label.trim()),
             callVariants: (draft.callVariants || []).filter(item => item.name.trim()),
+            insights: (draft.insights || []).filter(item => item.content.trim()),
             updatedBy: "user",
         });
         setProfile(saved);
@@ -128,6 +131,27 @@ export function RelationshipProfileCard({ characterId }: { characterId: string }
     const removeVariant = (id: string) => {
         if (!draft) return;
         patchDraft({ callVariants: (draft.callVariants || []).filter(item => item.id !== id) });
+    };
+
+    const addInsight = () => {
+        if (!draft) return;
+        const today = new Date();
+        const date = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+        patchDraft({
+            insights: [...(draft.insights || []), { id: rid("ins"), kind: "喜欢", content: "", date, createdAt: Date.now() }],
+        });
+    };
+
+    const patchInsight = (id: string, patch: Partial<{ kind: string; content: string }>) => {
+        if (!draft) return;
+        patchDraft({
+            insights: (draft.insights || []).map(item => (item.id === id ? { ...item, ...patch } : item)),
+        });
+    };
+
+    const removeInsight = (id: string) => {
+        if (!draft) return;
+        patchDraft({ insights: (draft.insights || []).filter(item => item.id !== id) });
     };
 
     if (editing && draft) {
@@ -244,6 +268,33 @@ export function RelationshipProfileCard({ characterId }: { characterId: string }
                     />
                 </div>
 
+                <div>
+                    <div className="ts-10 opacity-60 mb-1">TA 记住的关于你的事（相处中慢慢了解到的）</div>
+                    <div className="flex flex-col gap-1">
+                        {(draft.insights || []).map(item => (
+                            <div key={item.id} className="flex gap-1 items-center">
+                                <select
+                                    value={item.kind}
+                                    onChange={e => patchInsight(item.id, { kind: e.target.value })}
+                                    style={{ ...smallInputStyle, width: 92, flex: "none" }}
+                                >
+                                    {RELATIONSHIP_INSIGHT_KINDS.map(kind => (
+                                        <option key={kind} value={kind}>{kind}</option>
+                                    ))}
+                                </select>
+                                <input
+                                    value={item.content}
+                                    onChange={e => patchInsight(item.id, { content: e.target.value })}
+                                    placeholder="写一条 TA 记住的事…"
+                                    style={{ ...smallInputStyle, flex: 1 }}
+                                />
+                                <button className="char-archive-btn" onClick={() => removeInsight(item.id)}>✕</button>
+                            </div>
+                        ))}
+                    </div>
+                    <button className="char-archive-btn mt-1" onClick={addInsight}>+ 添加一条</button>
+                </div>
+
                 <div className="flex gap-2 mt-1">
                     <button className="char-archive-btn" onClick={saveDraft}>保存</button>
                     <button className="char-archive-btn" onClick={cancelEdit}>取消</button>
@@ -301,6 +352,19 @@ export function RelationshipProfileCard({ characterId }: { characterId: string }
             ) : null}
             {profile.callChar ? <div>你怎么叫 TA：<b>{profile.callChar}</b></div> : null}
             {milestoneText ? <div className="ts-10 opacity-80">重要节点：{milestoneText}</div> : null}
+            {(profile.insights || []).length > 0 ? (
+                <div>
+                    <div className="ts-10 opacity-60">TA 记住的关于你的事</div>
+                    <div className="flex flex-col gap-0.5">
+                        {(profile.insights || []).map(item => (
+                            <div key={item.id} className="ts-10">
+                                <span style={{ opacity: 0.6 }}>[{item.kind}]</span> {item.content}
+                                {item.date ? <span style={{ opacity: 0.45 }}>（{item.date}）</span> : null}
+                            </div>
+                        ))}
+                    </div>
+                </div>
+            ) : null}
             <div className="ts-10 opacity-50">角色在聊天里也会自动更新这份档案（线上、线下都可以）。</div>
         </div>
     );

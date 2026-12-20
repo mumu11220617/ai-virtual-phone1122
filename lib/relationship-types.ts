@@ -32,6 +32,19 @@ export type RelationshipMilestone = {
     label: string;
 };
 
+/** 相处中记下的关于用户的一条「了解」：喜好 / 习惯 / 小心愿 / 说过的话 … */
+export type RelationshipInsight = {
+    id: string;
+    /** 类别：喜欢 / 讨厌 / 习惯 / 性格 / 心愿 / 说过的话 / 重要 / 其他 */
+    kind: string;
+    content: string;
+    /** 记下的日期（YYYY-MM-DD） */
+    date: string;
+    createdAt: number;
+    /** 置顶（始终注入提示词） */
+    pinned?: boolean;
+};
+
 export type RelationshipProfile = {
     charId: string;
     stage: RelationshipStageId;
@@ -46,6 +59,8 @@ export type RelationshipProfile = {
     /** 关系现状备注（一句话，例如「已经结婚了，住在一起」） */
     note?: string;
     milestones: RelationshipMilestone[];
+    /** 相处中慢慢记下的关于用户的了解（喜好 / 习惯 / 心愿 / 说过的话 …） */
+    insights?: RelationshipInsight[];
     /** 开始相处的日期（YYYY-MM-DD），用来算认识天数 */
     since?: string;
     /** 最近一次是谁更新的 */
