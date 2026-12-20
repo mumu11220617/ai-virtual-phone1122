@@ -72,6 +72,15 @@ function readSavedExtraUi(): SavedExtraUi | null {
   }
 }
 
+function stripThinkForDisplay(text: string): string {
+  return (text || "")
+    .replace(/<think>[\s\S]*?<\/think>/gi, "")
+    .replace(/<thinking>[\s\S]*?<\/thinking>/gi, "")
+    .replace(/<thought>[\s\S]*?<\/thought>/gi, "")
+    .replace(/<(?:think|thinking|thought)>[\s\S]*$/i, "")
+    .trim();
+}
+
 function formatWhen(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
@@ -1361,7 +1370,7 @@ export function ExtraTheatreApp({ onClose, initialCharacterId }: ExtraAppProps) 
                 srcDoc={chapter.content}
               />
             ) : (
-              <div className="extra-chapter-content">{chapter.content}</div>
+              <div className="extra-chapter-content">{stripThinkForDisplay(chapter.content)}</div>
             )}
           </div>
         ))}

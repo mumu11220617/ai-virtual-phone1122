@@ -10,7 +10,7 @@ import {
 } from "./settings-storage";
 import type { ApiConfig, BindingSlot, PresetConfig, WorldBookConfig } from "./settings-types";
 import { assemblePromptPayload, type LLMMessage } from "./llm-prompt-assembler";
-import { sendLLMRequestPreferStream, ChatEngineError } from "./chat-engine";
+import { sendLLMRequestPreferStream, ChatEngineError, stripPresetTexts, stripOnlineThinkingTag } from "./chat-engine";
 import { loadMemoryConfig } from "./memory-storage";
 import { prepareShortTermContext } from "./short-term-assembler";
 import { buildCalendarScheduleMarker, getCurrentCalendarScheduleForPrompt } from "./calendar-storage";
@@ -181,6 +181,22 @@ function filterWorldBookEntries(book: WorldBookConfig, entryIds: string[] | unde
   return { ...book, entries: (book.entries || []).filter((entry) => allow.has(entry.uid)) };
 }
 
+/** 去掉模型吐到正文里的思维链标签（<think>/<thinking>/<thought>，含未闭合残片）和预设 strip_texts */
+function cleanExtraOutput(text: string, preset: PresetConfig | null): string {
+  let out = stripPresetTexts(text || "", preset);
+  for (const tag of ["thinking", "thought", "think"]) {
+    out = stripOnlineThinkingTag(out, tag);
+  }
+  const lower = out.toLowerCase();
+  let cutAt = -1;
+  for (const tag of ["<think>", "<thinking>", "<thought>"]) {
+    const idx = lower.indexOf(tag);
+    if (idx >= 0 && (cutAt < 0 || idx < cutAt)) cutAt = idx;
+  }
+  if (cutAt >= 0) out = out.slice(0, cutAt);
+  return out.trim();
+}
+
 function countProseChars(text: string): number {
   return text.replace(/\s+/g, "").length;
 }
@@ -262,7 +278,7 @@ function toHistoryMessages(work: ExtraWork, chapters: ExtraChapter[]): ChatMessa
       id: `${chapter.id}_body`,
       sessionId: work.id,
       role: "assistant",
-      content: chapter.content || "",
+      content: cleanExtraOutput(chapter.content || "", null),
       status: "sent",
       createdAt: stamp,
     });
@@ -322,7 +338,7 @@ async function buildExtraMessages(
     activateAllWorldBooks: true,
   });
 
-  const existingText = chapters.map((chapter) => chapter.content).join("\n");
+  const existingText = chapters.map((chapter) => cleanExtraOutput(chapter.content || "", null)).join("\n");
   messages.push({
     role: "user",
     content: buildTaskInstruction(work, character.name, userIdentity?.name || "用户", requirement, chapters.length === 0, existingText),
@@ -357,7 +373,7 @@ export async function generateExtraChapter(
     appTags: ["story"],
     signal: options?.signal,
   });
-  content = (content || "").trim();
+  content = cleanExtraOutput(content, preset);
   options?.onProgress?.(content);
 
   const tier = getExtraWordTier(work.config.wordTier);
@@ -379,7 +395,7 @@ export async function generateExtraChapter(
           appTags: ["story"],
           signal: options?.signal,
         });
-        const piece = (extra || "").trim();
+        const piece = cleanExtraOutput(extra, preset);
         if (!piece) break;
         content = `${content}\n\n${piece}`;
         options?.onProgress?.(content);
@@ -430,10 +446,10 @@ export async function summarizeExtraChapters(
     const slice = chapters.slice(-10);
     const body = slice.map((chapter) => `【第 ${chapter.index} 节】\n${chapter.content.slice(0, 6000)}`).join("\n\n");
     const prompt = `请把下面这 10 节番外压缩成一条 200-300 字的剧情摘要：保留关键情节、人物关系变化、重要细节和未解线索，按先后顺序写。只输出摘要正文。\n\n${body}`;
-    return (await callExtraSummaryLlm(work, prompt)).trim();
+    return cleanExtraOutput(await callExtraSummaryLlm(work, prompt), null);
   }
   const tens = (work.summaries || []).filter((item) => item.kind === "ten").sort((a, b) => a.upTo - b.upTo);
   const body = tens.map((item) => `（至第 ${item.upTo} 节）${item.content}`).join("\n\n");
   const prompt = `请把下面这部番外到目前为止的十节摘要汇总成一条 300-500 字的大总结：保留主线、人物关系、关键转折和未解伏笔。只输出总结正文。\n\n${body}`;
-  return (await callExtraSummaryLlm(work, prompt)).trim();
+  return cleanExtraOutput(await callExtraSummaryLlm(work, prompt), null);
 }
