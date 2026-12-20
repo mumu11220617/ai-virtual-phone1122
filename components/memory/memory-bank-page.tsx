@@ -25,7 +25,7 @@ import { hydrateChatStorage } from "@/lib/chat-storage";
 import { deleteNativeTimelineEntry, loadNativeTimeline, type NativeTimelineEntry } from "@/lib/short-term-assembler";
 import { runSummarizationPipeline } from "@/lib/memory-summarizer";
 import { runCoreMemoryPipeline } from "@/lib/core-memory-builder";
-import { resolveAuxiliaryApiConfig, resolveUserIdentity } from "@/lib/settings-storage";
+import { resolveAuxiliaryApiConfig, resolveUserIdentity, loadBindingConfig } from "@/lib/settings-storage";
 import { generateEmbedding, resolveEmbeddingModel } from "@/lib/memory-embedding";
 import { BINDING_ACCENTS } from "@/lib/ui-accent-colors";
 
@@ -1000,7 +1000,8 @@ export function MemoryBankPage({ view, selectedCharId, onSelectChar, onNotice }:
                         <MemorySettingsIcon icon={Search} color={BINDING_ACCENTS.embedding} />
                         <div className="menu-label-group">
                             <span className="menu-label">向量召回</span>
-                            <span className="menu-desc">长期记忆超出预算时，通过 embedding 按相关性检索</span>
+                            <span className="menu-desc">长期记忆按「关键词 + 向量 + 重要度 + 新鲜度」混合打分，并自动去重</span>
+                            <VectorRecallStatus enabled={config.vectorRecallEnabled ?? true} />
                         </div>
                         <div className="menu-right">
                             <Toggle checked={config.vectorRecallEnabled ?? true} onChange={(v) => {
@@ -1221,4 +1222,34 @@ export function MemoryBankPage({ view, selectedCharId, onSelectChar, onNotice }:
             </div>
         </div>
     );
+}
+
+function VectorRecallStatus({ enabled }: { enabled: boolean }) {
+    const [info, setInfo] = useState<{ name: string; model: string; bound: boolean } | null>(null);
+
+    useEffect(() => {
+        const refresh = () => {
+            try {
+                const cfg = resolveAuxiliaryApiConfig("embeddingApiConfigId");
+                const model = cfg ? resolveEmbeddingModel(cfg) : null;
+                const bound = Boolean(loadBindingConfig().embeddingApiConfigId);
+                setInfo(cfg && model ? { name: cfg.name || cfg.provider || "未命名配置", model, bound } : null);
+            } catch {
+                setInfo(null);
+            }
+        };
+        refresh();
+        window.addEventListener("settings-bindings-updated", refresh);
+        return () => window.removeEventListener("settings-bindings-updated", refresh);
+    }, []);
+
+    const text = !enabled
+        ? "已关闭 —— 当前只用关键词 + 新鲜度排序"
+        : !info
+            ? "⚠ 没找到可用的向量 API：请在「设置 → 绑定配置 → 向量召回 API」里选好配置（模型名要有 embed/bge/m3e 等字样）——否则只能退回关键词检索"
+            : info.bound
+                ? `✅ 已启用：${info.name} · ${info.model}`
+                : `⚠ 没有单独绑定，当前借用全局默认 API「${info.name}」· ${info.model} —— 建议去「绑定配置 → 向量召回 API」单独选一个向量配置`;
+
+    return <span className="menu-desc" style={{ display: "block", marginTop: 2 }}>{text}</span>;
 }
