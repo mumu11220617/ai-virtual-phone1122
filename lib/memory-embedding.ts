@@ -85,6 +85,51 @@ export async function generateEmbedding(
 }
 
 
+// ── 批量 embedding（事件级向量索引用；接口不支持数组时回退逐条） ──
+
+export async function generateEmbeddings(
+    texts: string[],
+    apiConfig: ApiConfig,
+): Promise<(number[] | null)[]> {
+    if (texts.length === 0) return [];
+    const embeddingModel = resolveEmbeddingModel(apiConfig);
+    if (!embeddingModel || !apiConfig.apiKey) return texts.map(() => null);
+    const baseUrl = determineBaseUrl(apiConfig);
+    if (!baseUrl) return texts.map(() => null);
+    const url = baseUrl.endsWith("/embeddings")
+        ? baseUrl
+        : `${baseUrl.replace(/\/$/, "")}/embeddings`;
+    const headers = buildRequestHeaders(apiConfig, baseUrl);
+
+    try {
+        const res = await fetch(url, {
+            method: "POST",
+            headers,
+            body: JSON.stringify({ model: embeddingModel, input: texts }),
+        });
+        if (!res.ok) throw new Error(`API 错误 ${res.status}: ${await res.text()}`);
+        const data = await res.json();
+        const arr: Array<{ embedding?: number[]; index?: number }> = Array.isArray(data?.data) ? data.data : [];
+        const out: (number[] | null)[] = texts.map(() => null);
+        arr.forEach((item, i) => {
+            const idx = typeof item.index === "number" ? item.index : i;
+            if (idx >= 0 && idx < out.length && Array.isArray(item.embedding) && item.embedding.length > 0) {
+                out[idx] = item.embedding;
+            }
+        });
+        if (out.some(item => item && item.length > 0)) return out;
+        throw new Error("接口未返回向量数据");
+    } catch (err) {
+        console.warn("[MemoryEmbedding] batch embedding failed, fallback to single:", err);
+    }
+
+    const fallback: (number[] | null)[] = [];
+    for (const text of texts) {
+        fallback.push(await generateEmbedding(text, apiConfig).catch(() => null));
+    }
+    return fallback;
+}
+
 // ── Vector math ──
 
 export function cosineSimilarity(a: number[], b: number[]): number {

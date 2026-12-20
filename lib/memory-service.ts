@@ -16,10 +16,35 @@ import { estimateTokens } from "./token-counter";
  *   3. Over budget + no embedding → time-sorted (newest first), fill until budget
  * Embedding API is resolved from auxiliary binding (global, not per-character).
  */
+/**
+ * 计算检索用 query embedding（向量召回开启 + 已绑定可用向量模型时）。
+ * 失败/超时返回 null，调用方退回关键词打分。
+ * chat-engine 一次算好，长期记忆检索 & 事件级向量召回共用。
+ */
+export async function resolveQueryEmbeddingForPrompt(
+    query: string,
+    config: MemoryConfig,
+): Promise<number[] | null> {
+    if (config.vectorRecallEnabled === false) return null;
+    if (!query || !query.trim()) return null;
+    const embeddingApiConfig = resolveAuxiliaryApiConfig("embeddingApiConfigId");
+    if (!embeddingApiConfig) return null;
+    if (!resolveEmbeddingModel(embeddingApiConfig)) return null;
+    try {
+        return await Promise.race([
+            generateEmbedding(query, embeddingApiConfig).catch(() => null),
+            new Promise<null>(resolve => setTimeout(() => resolve(null), 6000)),
+        ]);
+    } catch {
+        return null;
+    }
+}
+
 export async function retrieveMemoriesForPrompt(
     characterId: string,
     currentContext: string,
-    config: MemoryConfig
+    config: MemoryConfig,
+    queryEmbeddingOverride?: number[] | null,
 ): Promise<MemoryEntry[]> {
     const longTermEntries = await loadMemoryEntriesByType(characterId, "long_term");
     if (longTermEntries.length === 0 || !currentContext.trim()) return [];
@@ -33,22 +58,16 @@ export async function retrieveMemoriesForPrompt(
         totalTokens += estimateTokens(entry.content) + 4;
     }
 
-    // 查询向量：启用向量召回 + 已绑定可用的 embedding 模型时才请求（超时/失败则退回关键词+新鲜度打分）。
-    // 记忆很少（≤12 条且远未超出预算）时省掉一次向量请求。
+    // 查询向量：优先用调用方传入的（同一次 embedding 复用给事件级召回）；
+    // 没传时再自己算（记忆很少时省掉一次向量请求）。
     let queryEmbedding: number[] | null = null;
-    const wantsVector = config.vectorRecallEnabled !== false
-        && (longTermEntries.length > 12 || totalTokens > budget / 2);
-    if (wantsVector) {
-        const embeddingApiConfig = resolveAuxiliaryApiConfig("embeddingApiConfigId");
-        if (embeddingApiConfig && resolveEmbeddingModel(embeddingApiConfig)) {
-            try {
-                queryEmbedding = await Promise.race([
-                    generateEmbedding(currentContext, embeddingApiConfig).catch(() => null),
-                    new Promise<null>(resolve => setTimeout(() => resolve(null), 6000)),
-                ]);
-            } catch {
-                queryEmbedding = null;
-            }
+    if (queryEmbeddingOverride !== undefined) {
+        queryEmbedding = queryEmbeddingOverride;
+    } else {
+        const wantsVector = config.vectorRecallEnabled !== false
+            && (longTermEntries.length > 12 || totalTokens > budget / 2);
+        if (wantsVector) {
+            queryEmbedding = await resolveQueryEmbeddingForPrompt(currentContext, config);
         }
     }
 

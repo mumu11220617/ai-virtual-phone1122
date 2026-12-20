@@ -56,9 +56,10 @@ import { setDebugPromptSnapshot, type DebugPromptSnapshot } from "./debug-store"
 import { extractFinishReason } from "./api-helpers";
 import { fetchLlmPayload } from "./llm-http";
 import { loadMemoryConfig, incrementEventCounter } from "./memory-storage";
-import { retrieveCoreMemoriesForPrompt, retrieveMemoriesForPrompt } from "./memory-service";
+import { retrieveCoreMemoriesForPrompt, retrieveMemoriesForPrompt, resolveQueryEmbeddingForPrompt } from "./memory-service";
 import { formatCoreMemories, formatLongTermMemories } from "./memory-injector";
 import { retrieveCognitionsForPrompt, formatCognitionBlock } from "./cognition-memory-builder";
+import { recallRelevantEvents, formatRecalledEventsBlock, syncEventVectorsForCharacter } from "./event-vector-store";
 import { maybeRunSummarization } from "./memory-summarizer";
 import { prepareShortTermContext } from "./short-term-assembler";
 import { parseActionTags, dispatchActions } from "./action-parser";
@@ -1913,10 +1914,20 @@ export async function buildChatPromptMessages(
         }
     }
 
-    const [memResults, coreResults, cognitionResults, musicLocal, musicCloud] = await Promise.all([
-        retrieveMemoriesForPrompt(character.id, wbActivationContext, memConfig).catch(() => null),
+    // 事件级向量记忆：后台增量索引新事件（不阻塞本轮）
+    if (!session.isGroup) {
+        void syncEventVectorsForCharacter(character.id).catch(() => {});
+    }
+    // query embedding 一次算好，长期记忆检索 & 事件级向量召回共用
+    const queryEmbedding = await resolveQueryEmbeddingForPrompt(wbActivationContext, memConfig).catch(() => null);
+
+    const [memResults, coreResults, cognitionResults, recalledEvents, musicLocal, musicCloud] = await Promise.all([
+        retrieveMemoriesForPrompt(character.id, wbActivationContext, memConfig, queryEmbedding).catch(() => null),
         retrieveCoreMemoriesForPrompt(character.id, memConfig).catch(() => null),
         retrieveCognitionsForPrompt(character.id, memConfig).catch(() => []),
+        !session.isGroup
+            ? recallRelevantEvents(character.id, queryEmbedding, { topK: 4 }).catch(() => [])
+            : Promise.resolve([]),
         buildMusicLocalMacro(),
         buildMusicCloudMacro(),
     ]);
@@ -1926,6 +1937,7 @@ export async function buildChatPromptMessages(
     const cognitionBlock = !session.isGroup
         ? formatCognitionBlock(cognitionResults || [], character.name, userIdentity?.name || "用户")
         : "";
+    const recalledEventsBlock = !session.isGroup ? formatRecalledEventsBlock(recalledEvents || []) : "";
     const scheduleSummary = buildCalendarScheduleMarker("character", character.id, getWeekStartIso(now));
     const currentSchedule = getCurrentCalendarScheduleForPrompt("character", character.id, now);
     const musicOnlineHint = isNeteaseConfigured() ? "- 你可以推荐任何歌曲，系统会在线搜索并播放。不局限于用户本地音乐库。\n" : "\n";
@@ -2033,6 +2045,14 @@ export async function buildChatPromptMessages(
                 role: "system",
                 content: relationshipPrompt,
                 _debugMeta: { marker: "relationship_state" },
+            });
+        }
+        // 事件级向量召回：从更早的事件记忆里按语义翻出的相关回忆
+        if (recalledEventsBlock) {
+            llmMessages.push({
+                role: "system",
+                content: recalledEventsBlock,
+                _debugMeta: { marker: "event_recall" },
             });
         }
     }

@@ -194,12 +194,18 @@ export async function retrieveCognitionsForPrompt(
     }
 }
 
+/** 认知原文里用「TA」指代用户；注入 prompt 时换成 user 的名字，避免角色把 TA 当成自己 */
+function replaceTaPlaceholder(text: string, userName: string): string {
+    if (!userName || userName === "TA") return text;
+    return text.replace(/(^|[^A-Za-z])TA(?![A-Za-z])/g, (_match, prefix: string) => `${prefix}${userName}`);
+}
+
 /** 把认知条目格式化成注入 prompt 的系统段落 */
 export function formatCognitionBlock(entries: MemoryEntry[], characterName: string, userName: string): string {
     if (entries.length === 0) return "";
     const lines: string[] = [
-        `【你对 ${userName} 的认知 · 潜意识底色】（${characterName} 自己长期相处沉淀下来的理解，不是 ${userName} 自述的模板）`,
-        ...entries.map(entry => `- ${entry.content}`),
+        `【你对 ${userName} 的认知 · 潜意识底色】（${characterName} 自己长期相处沉淀下来的理解，不是 ${userName} 自述的模板；下面提到的「${userName}」都是 user 本人，不是你自己）`,
+        ...entries.map(entry => `- ${replaceTaPlaceholder(entry.content || "", userName)}`),
         "使用方式：这些认知会自然影响你怎么看她、怎么接话、主动程度和情感距离——别生硬念出来，也别说「根据认知/记录」；随着相处，它们会慢慢更新。",
     ];
     return lines.join("\n");
