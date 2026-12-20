@@ -60,6 +60,9 @@ export function cleanStreamText(raw: string, options?: { stripXmlTags?: readonly
     // 婚嫁 ACTION 指令（[[ACTION:WEDDING | ...]]）：完整块整块剥掉，未闭合的从开头一直隐藏到结尾。
     text = text.replace(/\[\[\s*ACTION\s*[:：]\s*WEDDING\s*\|[\s\S]*?\]\]/gi, "");
     text = text.replace(/\[\[\s*ACTION\s*[:：]\s*WEDDING\b[\s\S]*$/i, "");
+    // 关系成长档案指令（[[ACTION:RELATION | ...]]）：同样不进正文预览
+    text = text.replace(/\[\[\s*ACTION\s*[:：]\s*RELATION\s*\|[\s\S]*?\]\]/gi, "");
+    text = text.replace(/\[\[\s*ACTION\s*[:：]\s*RELATION\b[\s\S]*$/i, "");
     // 生活记录代记指令（[[LIFE:...]]）
     text = text.replace(/\[\[LIFE:[^\]]*\]\]/g, "");
     text = text.replace(/\[\[LIFE:[^\]]*$/g, "");

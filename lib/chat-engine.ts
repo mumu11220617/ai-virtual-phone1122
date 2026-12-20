@@ -72,6 +72,7 @@ import { getActiveAppTags } from "./content-tag-utils";
 import { isNeteaseConfigured, getUserPlaylists, getPlaylistTracks, checkLoginStatus, loadMusicApiConfig } from "./music-service";
 import { buildCalendarScheduleMarker, getCurrentCalendarScheduleForPrompt } from "./calendar-storage";
 import { buildWeddingPromptForChat } from "./wedding-prompt";
+import { buildRelationshipPromptForChat } from "./relationship-prompt";
 import { buildLifeRecordInjection } from "./life-record/lifeRecords";
 import { loadRealtimeConfig } from "./realtime/config";
 import { RealtimeContextManager } from "./realtime/realtimeContext";
@@ -2004,6 +2005,19 @@ export async function buildChatPromptMessages(
                 role: "system",
                 content: weddingPrompt,
                 _debugMeta: { marker: "wedding_state" },
+            });
+        }
+        // 关系成长档案：每轮注入关系阶段 / 称呼 / 里程碑 + 角色可用的更新指令（线上、线下都生效）
+        const relationshipPrompt = buildRelationshipPromptForChat({
+            characterId: character.id,
+            characterName: character.name,
+            userName: userIdentity?.name || "用户",
+        });
+        if (relationshipPrompt) {
+            llmMessages.push({
+                role: "system",
+                content: relationshipPrompt,
+                _debugMeta: { marker: "relationship_state" },
             });
         }
     }

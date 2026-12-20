@@ -20,6 +20,7 @@ import type {
     WeddingStageId,
     WeddingStatus,
 } from "./wedding-types";
+import { syncRelationshipFromWedding } from "./relationship-engine";
 
 export const WEDDING_APP_TITLE = "囍临门婚庆公司";
 export const WEDDING_COMPANY_FROM = "囍临门婚庆公司";
@@ -485,6 +486,12 @@ export async function executeWeddingCommand(
     }
 
     saveWeddingRecord(record);
+    // 与关系成长档案联动：领证/结婚后自动升级阶段并补里程碑（不覆盖已填的称呼）
+    try {
+        syncRelationshipFromWedding(record);
+    } catch (err) {
+        console.warn("[Wedding] 关系档案联动失败:", err);
+    }
     return true;
 }
 

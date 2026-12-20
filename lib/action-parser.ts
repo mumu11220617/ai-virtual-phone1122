@@ -22,6 +22,7 @@ import { attachMomentPhotoInBackground, parseMomentPostResponse } from "./moment
 import { isAbortError, throwIfAborted } from "./abort-utils";
 import { resolveUserIdentity } from "./settings-storage";
 import { executeWeddingCommand } from "./wedding-engine";
+import { executeRelationCommand } from "./relationship-engine";
 import { executeLifeDirectives } from "./life-record/lifeRecords";
 
 // ── Types ──
@@ -231,15 +232,51 @@ function collectTransferActions(text: string): {
     return { actions, ranges };
 }
 
+const RELATION_ACTION_RE = /\[\[\s*ACTION\s*[:：]\s*RELATION\s*\|([\s\S]*?)\]\]/gi;
+
+/** 收集 [[ACTION:RELATION | 动作 | 参数...]] 指令块（关系成长档案，含未闭合兜底）。 */
+function collectRelationActions(text: string): {
+    actions: ActionTag[];
+    ranges: Array<{ start: number; end: number }>;
+} {
+    const actions: ActionTag[] = [];
+    const ranges: Array<{ start: number; end: number }> = [];
+    RELATION_ACTION_RE.lastIndex = 0;
+    let match: RegExpExecArray | null;
+    while ((match = RELATION_ACTION_RE.exec(text)) !== null) {
+        const content = match[1].trim();
+        if (!content) continue;
+        actions.push({ type: "RELATION", content, rawText: match[0] });
+        ranges.push({ start: match.index, end: match.index + match[0].length });
+    }
+    if (actions.length === 0) {
+        const openRe = /\[\[\s*ACTION\s*[:：]\s*RELATION\s*\|/i;
+        const open = openRe.exec(text);
+        if (open && open.index !== undefined) {
+            const content = text
+                .slice(open.index)
+                .replace(openRe, "")
+                .replace(/\]\]\s*$/, "")
+                .trim();
+            if (content) {
+                actions.push({ type: "RELATION", content, rawText: text.slice(open.index) });
+                ranges.push({ start: open.index, end: text.length });
+            }
+        }
+    }
+    return { actions, ranges };
+}
+
 export function parseActionTags(text: string): {
     cleanText: string;
     actions: ActionTag[];
 } {
     const normalized = normalizeActionQuotes(text);
     const wedding = collectWeddingActions(normalized);
+    const relation = collectRelationActions(normalized);
     const life = collectLifeActions(normalized);
     const transfer = collectTransferActions(normalized);
-    const specialRanges = [...wedding.ranges, ...life.ranges, ...transfer.ranges];
+    const specialRanges = [...wedding.ranges, ...relation.ranges, ...life.ranges, ...transfer.ranges];
 
     const cleanedForRegular = specialRanges.length > 0
         ? removeActionRanges(normalized, specialRanges)
@@ -263,7 +300,7 @@ export function parseActionTags(text: string): {
 
     return {
         cleanText,
-        actions: [...wedding.actions, ...life.actions, ...transfer.actions, ...regular.actions],
+        actions: [...wedding.actions, ...relation.actions, ...life.actions, ...transfer.actions, ...regular.actions],
     };
 }
 
@@ -350,6 +387,18 @@ export async function dispatchActions(
                     const char = loadCharacters().find(c => c.id === effectiveCtx.characterId);
                     const userName = resolveUserIdentity(effectiveCtx.characterId, "chat")?.name || "用户";
                     await executeWeddingCommand(action.content, {
+                        characterId: effectiveCtx.characterId,
+                        characterName: char?.name || "角色",
+                        userName,
+                    });
+                    break;
+                }
+                case "RELATION": {
+                    // 关系成长档案指令：仅私聊生效（群聊 / 朋友圈不处理）
+                    if (effectiveCtx.sourceEngine === "group_chat" || effectiveCtx.sourceEngine === "moments") break;
+                    const char = loadCharacters().find(c => c.id === effectiveCtx.characterId);
+                    const userName = resolveUserIdentity(effectiveCtx.characterId, "chat")?.name || "用户";
+                    await executeRelationCommand(action.content, {
                         characterId: effectiveCtx.characterId,
                         characterName: char?.name || "角色",
                         userName,

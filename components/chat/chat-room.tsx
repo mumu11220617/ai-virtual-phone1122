@@ -289,6 +289,9 @@ function stripWeddingActionTagText(text: string): string {
     return text
         .replace(/\[\[\s*ACTION\s*[:：]\s*WEDDING\s*\|[\s\S]*?\]\]/gi, "")
         .replace(/\[\[\s*ACTION\s*[:：]\s*WEDDING\b[\s\S]*$/i, "")
+        // 关系成长档案指令（[[ACTION:RELATION | ...]]）
+        .replace(/\[\[\s*ACTION\s*[:：]\s*RELATION\s*\|[\s\S]*?\]\]/gi, "")
+        .replace(/\[\[\s*ACTION\s*[:：]\s*RELATION\b[\s\S]*$/i, "")
         // 生活记录代记指令（[[LIFE:...]]）：与婚嫁指令一样不进正文显示/流式预览
         .replace(/\[\[LIFE:[^\]]*\]\]/g, "")
         .replace(/\[\[LIFE:[^\]]*$/g, "")
@@ -2857,6 +2860,7 @@ export function ChatRoom({ session, onBack, onDeleted }: ChatRoomProps) {
         if (visibleText) return visibleText;
         if (actions.some(action => action.type === "LIFE")) return "（已记到生活记录）";
         if (actions.some(action => action.type === "WEDDING")) return "（已更新婚姻档案）";
+        if (actions.some(action => action.type === "RELATION")) return "（已更新关系档案）";
         if (actions.some(action => action.type === "TRANSFER")) return "（已在线上给你转账）";
         return "（已更新）";
     };
