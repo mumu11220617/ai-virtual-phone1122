@@ -26,6 +26,7 @@ import {
 import { downloadFile } from "@/lib/download-utils";
 import { buildCategoryReadingHtml, buildExtraBackupZip, readExtraBackupFile, type ExtraBackupFile } from "@/lib/extra-backup";
 import {
+  describeExtraContext,
   generateExtraChapter,
   summarizeExtraChapters,
   listExtraApiOptions,
@@ -1270,6 +1271,7 @@ export function ExtraTheatreApp({ onClose, initialCharacterId }: ExtraAppProps) 
   const activeTier = getExtraWordTier(activeWork.config.wordTier);
   const totalChars = chapters.reduce((sum, chapter) => sum + wordCount(chapter.content), 0);
   const activeTheme = getExtraTheme(activeWork.theme);
+  const resolvedContext = describeExtraContext(activeWork);
   const themedShellStyle = {
     "--c-page-body-bg": activeTheme.bg,
     "--c-panel": activeTheme.panel,
@@ -1310,6 +1312,9 @@ export function ExtraTheatreApp({ onClose, initialCharacterId }: ExtraAppProps) 
             {activeWork.config.memoryEnabled ? " · 带记忆" : ""}
             {(activeWork.summaries || []).length > 0 ? ` · 摘要 ${(activeWork.summaries || []).length} 条` : ""}
             {activeWork.category ? ` · ${activeWork.category}` : ""}
+          </div>
+          <div className="extra-hint-text" style={{ marginTop: 4 }}>
+            实际使用：预设「{resolvedContext.presetName}」({resolvedContext.promptEnabledCount} 条提示词) · 世界书 {resolvedContext.worldBookCount} 本{resolvedContext.worldBookCount > 0 ? `（${resolvedContext.worldBookNames.slice(0, 2).join("、")}${resolvedContext.worldBookCount > 2 ? "…" : ""}）` : ""} · 角色卡「{resolvedContext.characterName}」({resolvedContext.characterCardChars} 字)
           </div>
           {summaryBusy ? <div className="extra-hint-text" style={{ marginTop: 4 }}>{summaryBusy}</div> : null}
           {(activeWork.summaries || []).length > 0 ? (

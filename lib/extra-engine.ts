@@ -1,5 +1,6 @@
 import { loadCharacters } from "./character-storage";
 import {
+  getCharacterBinding,
   loadApiConfigs,
   loadBindingConfig,
   loadPresets,
@@ -7,7 +8,7 @@ import {
   resolveBinding,
   resolveUserIdentity,
 } from "./settings-storage";
-import type { ApiConfig, PresetConfig, WorldBookConfig } from "./settings-types";
+import type { ApiConfig, BindingSlot, PresetConfig, WorldBookConfig } from "./settings-types";
 import { assemblePromptPayload, type LLMMessage } from "./llm-prompt-assembler";
 import { sendLLMRequestPreferStream, ChatEngineError } from "./chat-engine";
 import { loadMemoryConfig } from "./memory-storage";
@@ -50,10 +51,69 @@ export function listExtraApiOptions(): ExtraApiOption[] {
   }));
 }
 
+export type ExtraResolvedContextInfo = {
+  presetName: string;
+  promptEnabledCount: number;
+  worldBookNames: string[];
+  worldBookCount: number;
+  characterName: string;
+  characterCardChars: number;
+};
+
+/** 给 UI 展示「这一篇实际会用什么」：预设 / 世界书 / 角色卡（真实解析结果，不是写死的文字） */
+export function describeExtraContext(work: ExtraWork): ExtraResolvedContextInfo {
+  const character = loadCharacters().find((item) => item.id === work.characterId) || null;
+  const basePreset = resolveExtraPreset(work.characterId, work.config.presetId);
+  const preset = basePreset ? filterPresetPrompts(basePreset, work.config.presetPromptIds) : null;
+  const worldBooks = resolveExtraWorldBooks(work);
+  const cardText = `${character?.persona || ""}${character?.personality || ""}`.replace(/\s+/g, "");
+  const promptEnabledCount = preset
+    ? (preset.prompts || []).filter((prompt) => !prompt.marker && isPromptEnabledForDisplay(preset, prompt)).length
+    : 0;
+  return {
+    presetName: preset?.name || "无预设（内置兜底）",
+    promptEnabledCount,
+    worldBookNames: worldBooks.map((book) => book.name || "未命名世界书"),
+    worldBookCount: worldBooks.length,
+    characterName: character?.name || "角色",
+    characterCardChars: cardText.length,
+  };
+}
+
+function isPromptEnabledForDisplay(preset: PresetConfig, prompt: { identifier: string; enabled?: boolean }): boolean {
+  const orderEntry = preset.prompt_order?.find((entry) => entry.identifier === prompt.identifier);
+  if (orderEntry) return orderEntry.enabled;
+  return prompt.enabled !== false;
+}
+
 function resolveCharacter(characterId: string) {
   const character = loadCharacters().find((item) => item.id === characterId);
   if (!character) throw new ChatEngineError("找不到这个角色卡。");
   return character;
+}
+
+/**
+ * 「跟随角色」的绑定解析：优先角色自己（角色默认层）设的；角色默认没设的再用
+ * 剧情 App 层（全局剧情 / 角色剧情覆盖）；最后才是全局默认。这样不管预设/世界书/API
+ * 是配在「角色」还是「剧情」里，番外都能真切读到。
+ */
+function resolveExtraFollowSlot(characterId: string): BindingSlot {
+  const bindings = loadBindingConfig();
+  const baseSlot = resolveBinding(bindings, characterId);
+  const storySlot = resolveBinding(bindings, characterId, "story");
+  const charDefaults = getCharacterBinding(bindings, characterId).defaults;
+  const merged: BindingSlot = { ...baseSlot };
+  if (!charDefaults.presetId && storySlot.presetId) merged.presetId = storySlot.presetId;
+  if (!charDefaults.apiConfigId && storySlot.apiConfigId) merged.apiConfigId = storySlot.apiConfigId;
+  if (!charDefaults.userIdentityId && storySlot.userIdentityId) merged.userIdentityId = storySlot.userIdentityId;
+  if (storySlot.worldBookIds && storySlot.worldBookIds.length > 0) {
+    const mergedBooks = [...(baseSlot.worldBookIds || [])];
+    for (const id of storySlot.worldBookIds) {
+      if (!mergedBooks.includes(id)) mergedBooks.push(id);
+    }
+    merged.worldBookIds = mergedBooks;
+  }
+  return merged;
 }
 
 /** 预设：按作品配置选择（不选就用角色「剧情」绑定，再退回内置）。 */
@@ -63,9 +123,7 @@ function resolveExtraPreset(characterId: string, presetId: string | null | undef
     const chosen = presets.find((preset) => preset.id === presetId);
     if (chosen) return chosen;
   }
-  const bindings = loadBindingConfig();
-  // 「跟随角色」= 用角色绑定（全局默认 + 角色默认），而不是某个 App 的覆盖
-  const slot = resolveBinding(bindings, characterId);
+  const slot = resolveExtraFollowSlot(characterId);
   if (slot.presetId) {
     const bound = presets.find((preset) => preset.id === slot.presetId);
     if (bound) return bound;
@@ -76,9 +134,8 @@ function resolveExtraPreset(characterId: string, presetId: string | null | undef
 function resolveExtraWorldBooks(work: ExtraWork): WorldBookConfig[] {
   let ids = work.config.worldBookIds;
   if (ids == null) {
-    // 没单独选 → 跟随角色「剧情」绑定里的世界书
-    const bindings = loadBindingConfig();
-    const slot = resolveBinding(bindings, work.characterId);
+    // 没单独选 → 跟随角色绑定的世界书（角色默认 + 剧情 App 层）
+    const slot = resolveExtraFollowSlot(work.characterId);
     ids = slot.worldBookIds || [];
   }
   if (!Array.isArray(ids) || ids.length === 0) return [];
@@ -95,8 +152,7 @@ function resolveExtraApi(characterId: string, apiConfigId: string | null | undef
     const chosen = apis.find((config) => config.id === apiConfigId);
     if (chosen) return chosen;
   }
-  const bindings = loadBindingConfig();
-  const slot = resolveBinding(bindings, characterId);
+  const slot = resolveExtraFollowSlot(characterId);
   const bound = slot.apiConfigId ? apis.find((config) => config.id === slot.apiConfigId) : null;
   if (bound) return bound;
   const character = resolveCharacter(characterId);
