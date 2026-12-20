@@ -93,27 +93,52 @@ function resolveCharacter(characterId: string) {
 }
 
 /**
- * 「跟随角色」的绑定解析：优先角色自己（角色默认层）设的；角色默认没设的再用
- * 剧情 App 层（全局剧情 / 角色剧情覆盖）；最后才是全局默认。这样不管预设/世界书/API
- * 是配在「角色」还是「剧情」里，番外都能真切读到。
+ * 「跟随角色」的绑定解析（番外要跟聊天用同一套预设/世界书）：
+ * 优先级＝角色自己（角色默认层）> 角色「聊天」应用绑定 > 角色「剧情」应用绑定 > 全局应用绑定 > 全局默认。
+ * 世界书按「叠加」处理：各层启用过的都并进来（和绑定管理一致）。
  */
 function resolveExtraFollowSlot(characterId: string): BindingSlot {
   const bindings = loadBindingConfig();
-  const baseSlot = resolveBinding(bindings, characterId);
-  const storySlot = resolveBinding(bindings, characterId, "story");
-  const charDefaults = getCharacterBinding(bindings, characterId).defaults;
-  const merged: BindingSlot = { ...baseSlot };
-  if (!charDefaults.presetId && storySlot.presetId) merged.presetId = storySlot.presetId;
-  if (!charDefaults.apiConfigId && storySlot.apiConfigId) merged.apiConfigId = storySlot.apiConfigId;
-  if (!charDefaults.userIdentityId && storySlot.userIdentityId) merged.userIdentityId = storySlot.userIdentityId;
-  if (storySlot.worldBookIds && storySlot.worldBookIds.length > 0) {
-    const mergedBooks = [...(baseSlot.worldBookIds || [])];
-    for (const id of storySlot.worldBookIds) {
-      if (!mergedBooks.includes(id)) mergedBooks.push(id);
+  const global = bindings.globalDefaults || {};
+  const charBinding = getCharacterBinding(bindings, characterId);
+  const charDefaults = charBinding.defaults || {};
+  const chatOverride = charBinding.appOverrides?.chat;
+  const storyOverride = charBinding.appOverrides?.story;
+  const chatGlobal = bindings.appDefaults?.chat;
+  const storyGlobal = bindings.appDefaults?.story;
+
+  const presetId = charDefaults.presetId
+    || chatOverride?.presetId || storyOverride?.presetId
+    || chatGlobal?.presetId || storyGlobal?.presetId
+    || global.presetId;
+  const apiConfigId = charDefaults.apiConfigId
+    || chatOverride?.apiConfigId || storyOverride?.apiConfigId
+    || chatGlobal?.apiConfigId || storyGlobal?.apiConfigId
+    || global.apiConfigId;
+  const userIdentityId = charDefaults.userIdentityId
+    || chatOverride?.userIdentityId || storyOverride?.userIdentityId
+    || chatGlobal?.userIdentityId || storyGlobal?.userIdentityId
+    || global.userIdentityId;
+  const worldBookIds: string[] = [];
+  for (const ids of [
+    global.worldBookIds,
+    charDefaults.worldBookIds,
+    chatGlobal?.worldBookIds,
+    chatOverride?.worldBookIds,
+    storyGlobal?.worldBookIds,
+    storyOverride?.worldBookIds,
+  ]) {
+    if (!Array.isArray(ids)) continue;
+    for (const id of ids) {
+      if (id && !worldBookIds.includes(id)) worldBookIds.push(id);
     }
-    merged.worldBookIds = mergedBooks;
   }
-  return merged;
+  return {
+    presetId,
+    apiConfigId,
+    userIdentityId,
+    worldBookIds: worldBookIds.length > 0 ? worldBookIds : undefined,
+  };
 }
 
 /** 预设：按作品配置选择（不选就用角色「剧情」绑定，再退回内置）。 */
@@ -327,7 +352,7 @@ async function buildExtraMessages(
     regexes: [],
     userIdentity,
     appId: "story",
-    appTags: ["story"],
+    appTags: ["story", "chat"],
     coreMemories,
     longTermMemories,
     worldBookActivationContext: wbActivationContext,

@@ -19,6 +19,7 @@ import {
   loadExtraScripts,
   loadExtraWork,
   loadExtraWorks,
+  updateExtraChapter,
   updateExtraScript,
   updateExtraWork,
   importExtraLibrary,
@@ -362,6 +363,44 @@ export function ExtraTheatreApp({ onClose, initialCharacterId }: ExtraAppProps) 
         const node = scrollRef.current;
         if (node) node.scrollTop = node.scrollHeight;
       });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      if (!/abort/i.test(message)) setError(message || "生成失败，请重试。");
+    } finally {
+      abortRef.current = null;
+      setGenerating(false);
+    }
+  };
+
+  const handleRegenerateLast = () => {
+    if (!activeWork || generating) return;
+    const last = chapters[chapters.length - 1];
+    if (!last) {
+      setError("还没有可重新生成的章节。");
+      return;
+    }
+    setConfirmAction({
+      title: `重新生成第 ${last.index} 节？`,
+      message: `会用新生成的内容覆盖这一节现在的正文（约 ${wordCount(last.content)} 字），旧内容找不回来。`,
+      confirmLabel: "重新生成",
+      onConfirm: () => { void doRegenerateLast(last.id); },
+    });
+  };
+
+  const doRegenerateLast = async (chapterId: string) => {
+    if (!activeWork || generating) return;
+    const last = chapters.find((chapter) => chapter.id === chapterId);
+    if (!last) return;
+    setError("");
+    setGenerating(true);
+    const controller = new AbortController();
+    abortRef.current = controller;
+    try {
+      const before = chapters.filter((chapter) => chapter.id !== last.id);
+      const result = await generateExtraChapter(activeWork, before, last.requirement || "", { signal: controller.signal });
+      if (!result.content.trim()) throw new Error("模型没有返回内容，请重试。");
+      updateExtraChapter(last.id, { content: result.content, model: result.model });
+      setVersion((v) => v + 1);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       if (!/abort/i.test(message)) setError(message || "生成失败，请重试。");
@@ -1394,9 +1433,21 @@ export function ExtraTheatreApp({ onClose, initialCharacterId }: ExtraAppProps) 
             placeholder={chapters.length === 0 ? "这一节想怎么写？" : "续写要求（可不填，直接接着写）"}
             onChange={(event) => setRequirement(event.target.value)}
           />
-          <button type="button" className="extra-script-use-btn" onClick={() => { setScriptPickerQuery(""); setScriptPickerOpen(true); }}>
-            剧本
-          </button>
+          <div className="extra-composer-tools">
+            <button type="button" className="extra-script-use-btn" onClick={() => { setScriptPickerQuery(""); setScriptPickerOpen(true); }}>
+              剧本
+            </button>
+            {chapters.length > 0 ? (
+              <button
+                type="button"
+                className="extra-script-use-btn"
+                disabled={generating}
+                onClick={handleRegenerateLast}
+              >
+                重新生成本节
+              </button>
+            ) : null}
+          </div>
         </div>
         {generating ? (
           <button type="button" className="extra-send-btn extra-send-stop" onClick={handleStop}>

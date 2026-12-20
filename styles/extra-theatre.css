@@ -831,3 +831,9 @@
   white-space: pre-wrap;
   color: var(--c-text, #797e85);
 }
+
+.extra-composer-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
