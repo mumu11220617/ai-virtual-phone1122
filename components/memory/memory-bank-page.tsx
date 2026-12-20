@@ -25,12 +25,13 @@ import { hydrateChatStorage } from "@/lib/chat-storage";
 import { deleteNativeTimelineEntry, loadNativeTimeline, type NativeTimelineEntry } from "@/lib/short-term-assembler";
 import { runSummarizationPipeline } from "@/lib/memory-summarizer";
 import { runCoreMemoryPipeline } from "@/lib/core-memory-builder";
+import { runCognitionPipeline } from "@/lib/cognition-memory-builder";
 import { resolveAuxiliaryApiConfig, resolveUserIdentity, loadBindingConfig } from "@/lib/settings-storage";
 import { generateEmbedding, resolveEmbeddingModel } from "@/lib/memory-embedding";
 import { BINDING_ACCENTS } from "@/lib/ui-accent-colors";
 
 type MemoryView = "list" | "detail" | "settings";
-type MemoryTab = "short" | "shared" | "core" | "long";
+type MemoryTab = "short" | "shared" | "core" | "long" | "cognition";
 type MemoryBudgetKey = "shortTermTokenBudget" | "coreMemoryTokenBudget" | "longTermTokenBudget";
 
 const MEMORY_TOKEN_BUDGET_MAX = 100000;
@@ -189,12 +190,14 @@ export function MemoryBankPage({ view, selectedCharId, onSelectChar, onNotice }:
     const [activeTab, setActiveTab] = useState<MemoryTab>("short");
     const [coreEntries, setCoreEntries] = useState<MemoryEntry[]>([]);
     const [longTermEntries, setLongTermEntries] = useState<MemoryEntry[]>([]);
+    const [cognitionEntries, setCognitionEntries] = useState<MemoryEntry[]>([]);
     const [shortTermEvents, setShortTermEvents] = useState<NativeTimelineEntry[]>([]);
     const [sharedEvents, setSharedEvents] = useState<NativeTimelineEntry[]>([]);
     const [expandedId, setExpandedId] = useState<string | null>(null);
     const [loading, setLoading] = useState(false);
     const [summarizing, setSummarizing] = useState(false);
     const [rebuildingCore, setRebuildingCore] = useState(false);
+    const [distillingCognition, setDistillingCognition] = useState(false);
     const [editingPrompt, setEditingPrompt] = useState<string | null>(null);
     const [editingCorePrompt, setEditingCorePrompt] = useState<string | null>(null);
     const [confirmDeleteEntryId, setConfirmDeleteEntryId] = useState<string | null>(null);
@@ -272,15 +275,18 @@ export function MemoryBankPage({ view, selectedCharId, onSelectChar, onNotice }:
         setLoading(true);
         try {
             await hydrateChatStorage();
-            const [core, lt] = await Promise.all([
+            const [core, lt, cog] = await Promise.all([
                 loadMemoryEntriesByType(charId, "core"),
                 loadMemoryEntriesByType(charId, "long_term"),
+                loadMemoryEntriesByType(charId, "cognition"),
             ]);
             setCoreEntries(core);
             setLongTermEntries(lt);
+            setCognitionEntries(cog);
         } catch {
             setCoreEntries([]);
             setLongTermEntries([]);
+            setCognitionEntries([]);
         }
         // Native timeline is sync (localStorage) — no await needed.
         // 只取最近一段（全量可能几万条），防止解析+渲染把 iOS Safari 内存顶爆
@@ -329,14 +335,16 @@ export function MemoryBankPage({ view, selectedCharId, onSelectChar, onNotice }:
         await deleteMemoryEntry(id);
         setCoreEntries(prev => prev.filter(e => e.id !== id));
         setLongTermEntries(prev => prev.filter(e => e.id !== id));
+        setCognitionEntries(prev => prev.filter(e => e.id !== id));
         setEntryMenuId(null);
         loadCharacterList();
     };
 
-    const handleClearEntries = async (type: "core" | "long_term") => {
+    const handleClearEntries = async (type: "core" | "long_term" | "cognition") => {
         if (!selectedCharId) return;
         await deleteCharacterMemoriesByType(selectedCharId, type);
         if (type === "core") setCoreEntries([]);
+        else if (type === "cognition") setCognitionEntries([]);
         else setLongTermEntries([]);
         loadCharacterList();
     };
@@ -415,6 +423,26 @@ export function MemoryBankPage({ view, selectedCharId, onSelectChar, onNotice }:
         }
     };
 
+    const handleManualDistillCognition = async () => {
+        if (!selectedCharId || distillingCognition) return;
+        setDistillingCognition(true);
+        try {
+            const result = await runCognitionPipeline(selectedCharId, selectedChar?.name ?? "", { force: true });
+            if (result.success) {
+                showNotice(`认知已沉淀（${result.count ?? 0} 条）`);
+                loadDetailData(selectedCharId);
+                loadCharacterList();
+            } else {
+                showNotice(result.error || "认知沉淀失败");
+            }
+        } catch (err) {
+            console.error("[MemoryBank] Manual cognition distill failed:", err);
+            showNotice("认知沉淀失败: " + String(err));
+        } finally {
+            setDistillingCognition(false);
+        }
+    };
+
     const saveBudget = (key: MemoryBudgetKey, value: number) => {
         if (!Number.isFinite(value)) return;
         const min = MEMORY_TOKEN_BUDGET_MIN[key];
@@ -436,6 +464,14 @@ export function MemoryBankPage({ view, selectedCharId, onSelectChar, onNotice }:
         if (!Number.isFinite(value)) return;
         const nextValue = Math.min(20, Math.max(1, Math.round(value)));
         const next = { ...config, coreSummarizationInterval: nextValue };
+        setConfig(next);
+        saveMemoryConfig(next);
+    };
+
+    const saveCognitionInterval = (value: number) => {
+        if (!Number.isFinite(value)) return;
+        const nextValue = Math.min(20, Math.max(1, Math.round(value)));
+        const next = { ...config, cognitionSummaryInterval: nextValue };
         setConfig(next);
         saveMemoryConfig(next);
     };
@@ -543,7 +579,7 @@ export function MemoryBankPage({ view, selectedCharId, onSelectChar, onNotice }:
                     type,
                     content,
                     embedding,
-                    importance: type === "core" ? 0.95 : 0.8,
+                    importance: type === "core" ? 0.95 : type === "cognition" ? 0.9 : 0.8,
                     createdAt: now,
                     updatedAt: now,
                     metadata: {
@@ -554,13 +590,15 @@ export function MemoryBankPage({ view, selectedCharId, onSelectChar, onNotice }:
             await saveMemoryEntry(entry);
             if (type === "core") {
                 setCoreEntries(prev => source ? prev.map(item => item.id === entry.id ? entry : item) : [...prev, entry]);
+            } else if (type === "cognition") {
+                setCognitionEntries(prev => source ? prev.map(item => item.id === entry.id ? entry : item) : [...prev, entry]);
             } else {
                 setLongTermEntries(prev => source ? prev.map(item => item.id === entry.id ? entry : item) : [...prev, entry]);
             }
             setMemoryEditor(null);
             setExpandedId(entry.id);
             loadCharacterList();
-            showNotice(type === "core" ? "核心记忆已保存" : "长期记忆已保存");
+            showNotice(type === "core" ? "核心记忆已保存" : type === "cognition" ? "认知已保存" : "长期记忆已保存");
         } catch (error) {
             console.error("[MemoryBank] Save manual memory failed:", error);
             showNotice("记忆保存失败: " + String(error));
@@ -570,7 +608,7 @@ export function MemoryBankPage({ view, selectedCharId, onSelectChar, onNotice }:
     };
 
     const renderMemoryEntries = (type: MemoryEntry["type"], entries: MemoryEntry[], emptyText: string) => {
-        const label = type === "core" ? "核心记忆" : "长期记忆";
+        const label = type === "core" ? "核心记忆" : type === "cognition" ? "认知" : "长期记忆";
         return (
             <>
                 {entries.length > 0 && (
@@ -708,6 +746,14 @@ export function MemoryBankPage({ view, selectedCharId, onSelectChar, onNotice }:
                         )
                     ) : activeTab === "core" ? (
                         renderMemoryEntries("core", coreEntries, "暂无核心记忆。长期记忆累计到设定条数后会自动提炼，也可以手动新增。")
+                    ) : activeTab === "cognition" ? (
+                        /* ── L1 Cognition: 角色对用户的长期印象 ── */
+                        <>
+                            <p className="text-center ts-12 text-secondary mb-2">
+                                角色在相处中自己沉淀出来的理解（潜意识底色）——会随长期记忆自动更新
+                            </p>
+                            {renderMemoryEntries("cognition", cognitionEntries, "暂无认知。长期记忆攒够条数后会自动沉淀，也可以在设置页手动沉淀。")}
+                        </>
                     ) : (
                         /* ── Long-term: Summarized Memories ── */
                         renderMemoryEntries("long_term", longTermEntries, "暂无长期记忆。点击设置页的手动总结，或直接新增一条记忆。")
@@ -722,6 +768,7 @@ export function MemoryBankPage({ view, selectedCharId, onSelectChar, onNotice }:
                         { key: "shared" as const, icon: Users, label: "共享事件" },
                         { key: "long" as const, icon: Archive, label: "长期" },
                         { key: "core" as const, icon: Archive, label: "核心" },
+                        { key: "cognition" as const, icon: Brain, label: "认知" },
                     ]).map(tab => (
                         <button
                             key={tab.key}
@@ -740,11 +787,14 @@ export function MemoryBankPage({ view, selectedCharId, onSelectChar, onNotice }:
                 {/* Manual memory editor */}
                 {memoryEditor && (() => {
                     const isCore = memoryEditor.type === "core";
+                    const isCognition = memoryEditor.type === "cognition";
                     const isEdit = Boolean(memoryEditor.entry);
-                    const title = `${isEdit ? "编辑" : "新增"}${isCore ? "核心记忆" : "长期记忆"}`;
+                    const title = `${isEdit ? "编辑" : "新增"}${isCore ? "核心记忆" : isCognition ? "认知" : "长期记忆"}`;
                     const placeholder = isCore
                         ? "记录稳定、长期影响角色判断的事实，例如关系身份、重大约定、长期设定。"
-                        : "记录一次重要事件、承诺、偏好、关系变化，后续对话会参考。";
+                        : isCognition
+                            ? "记录一条角色对用户的认知/印象，例如：TA 嘴上说没事，其实很在意被记住。"
+                            : "记录一次重要事件、承诺、偏好、关系变化，后续对话会参考。";
                     const contentLength = memoryEditor.content.trim().length;
                     const overLimit = contentLength > MANUAL_MEMORY_CONTENT_LIMIT;
                     return (
@@ -776,7 +826,7 @@ export function MemoryBankPage({ view, selectedCharId, onSelectChar, onNotice }:
                                         onChange={event => setMemoryEditor(prev => prev ? { ...prev, content: event.target.value } : prev)}
                                     />
                                     <div className={`mem-edit-footer ${overLimit ? "is-over-limit" : ""}`}>
-                                        <span>{isCore ? "CORE" : "LONG TERM"}</span>
+                                        <span>{isCore ? "CORE" : isCognition ? "COGNITION" : "LONG TERM"}</span>
                                         <span>{contentLength}/{MANUAL_MEMORY_CONTENT_LIMIT}</span>
                                     </div>
                                     <button
@@ -812,12 +862,16 @@ export function MemoryBankPage({ view, selectedCharId, onSelectChar, onNotice }:
                 {confirmClearAll && (
                     <ConfirmDialog
                         title="确认清除？"
-                        message={activeTab === "core" ? "将清除该角色所有核心记忆，此操作无法恢复。" : "将清除该角色所有长期记忆，此操作无法恢复。"}
+                        message={activeTab === "core"
+                            ? "将清除该角色所有核心记忆，此操作无法恢复。"
+                            : activeTab === "cognition"
+                                ? "将清除该角色所有认知（长期印象），此操作无法恢复。"
+                                : "将清除该角色所有长期记忆，此操作无法恢复。"}
                         icon={AlertCircle}
                         variant="danger"
                         confirmLabel="确认清除"
                         onConfirm={() => {
-                            handleClearEntries(activeTab === "core" ? "core" : "long_term");
+                            handleClearEntries(activeTab === "core" ? "core" : activeTab === "cognition" ? "cognition" : "long_term");
                             setConfirmClearAll(false);
                         }}
                         onCancel={() => setConfirmClearAll(false)}
@@ -874,6 +928,23 @@ export function MemoryBankPage({ view, selectedCharId, onSelectChar, onNotice }:
                                     >
                                         <Archive size={12} className="mr-1" />
                                         {rebuildingCore ? "处理中..." : "重建"}
+                                    </button>
+                                </div>
+                            </div>
+                            <div className="menu-item">
+                                <MemorySettingsIcon icon={Brain} color={BINDING_ACCENTS.embedding} />
+                                <div className="menu-label-group">
+                                    <span className="menu-label">认知手动沉淀</span>
+                                    <span className="menu-desc">把长期记忆沉淀成「角色对用户的长期印象」</span>
+                                </div>
+                                <div className="menu-right">
+                                    <button
+                                        className="ui-btn ui-btn-outline py-1 px-3 ts-12"
+                                        onClick={handleManualDistillCognition}
+                                        disabled={distillingCognition}
+                                    >
+                                        <Brain size={12} className="mr-1" />
+                                        {distillingCognition ? "处理中..." : "沉淀"}
                                     </button>
                                 </div>
                             </div>
@@ -997,6 +1068,20 @@ export function MemoryBankPage({ view, selectedCharId, onSelectChar, onNotice }:
                         </div>
                     </div>
                     <div className="menu-item">
+                        <MemorySettingsIcon icon={Brain} color={BINDING_ACCENTS.embedding} />
+                        <div className="menu-label-group">
+                            <span className="menu-label">认知自动沉淀（长期印象）</span>
+                            <span className="menu-desc">每隔一定条数长期记忆，沉淀一次「角色对你的认知」，每轮作为潜意识底色注入</span>
+                        </div>
+                        <div className="menu-right">
+                            <Toggle checked={config.autoBuildCognitionEnabled !== false} onChange={(v) => {
+                                const next = { ...config, autoBuildCognitionEnabled: v };
+                                setConfig(next);
+                                saveMemoryConfig(next);
+                            }} />
+                        </div>
+                    </div>
+                    <div className="menu-item">
                         <MemorySettingsIcon icon={Search} color={BINDING_ACCENTS.embedding} />
                         <div className="menu-label-group">
                             <span className="menu-label">向量召回</span>
@@ -1075,6 +1160,17 @@ export function MemoryBankPage({ view, selectedCharId, onSelectChar, onNotice }:
                         max={20}
                         step={1}
                         onChange={saveCoreInterval}
+                    />
+                    <MemorySettingsSliderItem
+                        icon={Brain}
+                        color={BINDING_ACCENTS.embedding}
+                        label="认知沉淀间隔"
+                        desc="每 N 条长期记忆自动沉淀一次认知（长期印象）"
+                        value={config.cognitionSummaryInterval ?? 5}
+                        min={1}
+                        max={20}
+                        step={1}
+                        onChange={saveCognitionInterval}
                     />
                 </div>
 

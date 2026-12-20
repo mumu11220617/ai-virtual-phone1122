@@ -6,7 +6,8 @@ export type MemoryEntry = {
     id: string;
     characterId: string;
     sourceApp: ContentAppId;
-    type: "long_term" | "core";
+    /** long_term = 长期事件记忆；core = 核心关系记忆；cognition = L1 认知（角色对用户的长期印象） */
+    type: "long_term" | "core" | "cognition";
     content: string;
     embedding?: number[];
     importance: number;         // 0-1
@@ -26,6 +27,10 @@ export type MemoryConfig = {
     shortTermTokenBudget: number;           // token limit for short-term event log
     coreMemoryTokenBudget: number;          // token limit for injected core memories
     longTermTokenBudget: number;            // token limit for injected long-term memories
+    autoBuildCognitionEnabled: boolean;     // 是否自动把长期记忆沉淀为「认知」（角色对用户的长期印象）
+    cognitionTokenBudget: number;           // 认知注入 prompt 的 token 预算
+    cognitionSummaryInterval: number;       // 每 N 条长期记忆触发一次认知沉淀
+    cognitionPrompt: string;                // 认知沉淀提示词模板（{{char}} {{memories}} {{cognitions}}）
     summarizationPrompt: string;            // user-editable prompt template for memory summarization
     coreMemoryPrompt: string;               // user-editable prompt template for core-memory extraction
     vnSummaryPrompt: string;                // user-editable prompt for VN chapter summarization
@@ -103,6 +108,26 @@ export const DEFAULT_CORE_MEMORY_PROMPT = `你是一个核心记忆整理助手�
 
 核心记忆总结：`;
 
+export const DEFAULT_COGNITION_PROMPT = `你是一个「认知沉淀」助手：帮{{char}}把长期相处中积累的长期记忆，沉淀成对用户的理解（不是事件流水账，是{{char}}自己长期观察后形成的判断）。
+
+角色：{{char}}
+
+已有的认知（可能为空）：
+{{cognitions}}
+
+新的长期记忆（最近经历的事）：
+{{memories}}
+
+要求：
+- 用{{char}}的视角去理解用户，写成一条条简短的判断（不用写“我觉得”，直接陈述；用「TA」指代用户）
+- 关注：性格特点、情绪模式、累/难过时更需要什么、喜好与雷点、在意的东西、变化轨迹（例如：一开始很拘谨，熟了以后很爱撒娇）
+- 写从经历里「悟」出来的东西，不写具体哪天发生了什么事
+- 更新过期/不准确的旧认知，合并相近的条目
+- 输出 3~8 条，每行一条，以「- 」开头，每条 12~60 字
+- 不要输出任何标题、解释或其他内容
+
+认知清单：`;
+
 export const DEFAULT_MEMORY_CONFIG: MemoryConfig = {
     autoSummarizeEnabled: true,
     autoBuildCoreEnabled: true,
@@ -113,6 +138,10 @@ export const DEFAULT_MEMORY_CONFIG: MemoryConfig = {
     shortTermTokenBudget: 100000,
     coreMemoryTokenBudget: 100000,
     longTermTokenBudget: 100000,
+    autoBuildCognitionEnabled: true,
+    cognitionTokenBudget: 3000,
+    cognitionSummaryInterval: 5,
+    cognitionPrompt: DEFAULT_COGNITION_PROMPT,
     summarizationPrompt: DEFAULT_SUMMARIZATION_PROMPT,
     coreMemoryPrompt: DEFAULT_CORE_MEMORY_PROMPT,
     vnSummaryPrompt: "",

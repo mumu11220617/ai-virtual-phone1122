@@ -58,6 +58,7 @@ import { fetchLlmPayload } from "./llm-http";
 import { loadMemoryConfig, incrementEventCounter } from "./memory-storage";
 import { retrieveCoreMemoriesForPrompt, retrieveMemoriesForPrompt } from "./memory-service";
 import { formatCoreMemories, formatLongTermMemories } from "./memory-injector";
+import { retrieveCognitionsForPrompt, formatCognitionBlock } from "./cognition-memory-builder";
 import { maybeRunSummarization } from "./memory-summarizer";
 import { prepareShortTermContext } from "./short-term-assembler";
 import { parseActionTags, dispatchActions } from "./action-parser";
@@ -1912,15 +1913,19 @@ export async function buildChatPromptMessages(
         }
     }
 
-    const [memResults, coreResults, musicLocal, musicCloud] = await Promise.all([
+    const [memResults, coreResults, cognitionResults, musicLocal, musicCloud] = await Promise.all([
         retrieveMemoriesForPrompt(character.id, wbActivationContext, memConfig).catch(() => null),
         retrieveCoreMemoriesForPrompt(character.id, memConfig).catch(() => null),
+        retrieveCognitionsForPrompt(character.id, memConfig).catch(() => []),
         buildMusicLocalMacro(),
         buildMusicCloudMacro(),
     ]);
 
     const longTermMemories = memResults ? formatLongTermMemories(memResults) : "";
     const coreMemories = coreResults ? formatCoreMemories(coreResults) : "";
+    const cognitionBlock = !session.isGroup
+        ? formatCognitionBlock(cognitionResults || [], character.name, userIdentity?.name || "用户")
+        : "";
     const scheduleSummary = buildCalendarScheduleMarker("character", character.id, getWeekStartIso(now));
     const currentSchedule = getCurrentCalendarScheduleForPrompt("character", character.id, now);
     const musicOnlineHint = isNeteaseConfigured() ? "- 你可以推荐任何歌曲，系统会在线搜索并播放。不局限于用户本地音乐库。\n" : "\n";
@@ -1989,6 +1994,16 @@ export async function buildChatPromptMessages(
         offlineSummaryTag: preset?.story_summary_tag?.trim() || "summary",
         nativeToolHistory: usesNativeActions,
     });
+    // L1 认知层：作为「潜意识底色」插在初始 system 提示之后、对话历史之前（仅私聊）
+    if (!session.isGroup && cognitionBlock) {
+        const firstNonSystem = llmMessages.findIndex(message => message.role !== "system");
+        const insertAt = firstNonSystem < 0 ? llmMessages.length : firstNonSystem;
+        llmMessages.splice(insertAt, 0, {
+            role: "system",
+            content: cognitionBlock,
+            _debugMeta: { marker: "cognition_state" },
+        });
+    }
     // 囍临门婚庆公司：仅私聊注入婚姻档案/指令提示（user 看不到这条 system 消息）
     if (!session.isGroup && resolvedAppId === "chat") {
         const lastUserMessage = [...promptHistory].reverse().find(

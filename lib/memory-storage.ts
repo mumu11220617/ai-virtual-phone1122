@@ -197,11 +197,15 @@ const EVENT_COUNTER_PREFIX = "ai_phone_mem_evt_count_";
 const LAST_SUMMARY_TS_PREFIX = "ai_phone_mem_last_sum_";
 const CORE_COUNTER_PREFIX = "ai_phone_mem_core_count_";
 const LAST_CORE_SUMMARY_TS_PREFIX = "ai_phone_mem_last_core_sum_";
+const COGNITION_COUNTER_PREFIX = "ai_phone_mem_cog_count_";
+const LAST_COGNITION_SUMMARY_TS_PREFIX = "ai_phone_mem_last_cog_sum_";
 registerKvMigration(CONFIG_KEY);
 registerDynamicPrefix(EVENT_COUNTER_PREFIX);
 registerDynamicPrefix(LAST_SUMMARY_TS_PREFIX);
 registerDynamicPrefix(CORE_COUNTER_PREFIX);
 registerDynamicPrefix(LAST_CORE_SUMMARY_TS_PREFIX);
+registerDynamicPrefix(COGNITION_COUNTER_PREFIX);
+registerDynamicPrefix(LAST_COGNITION_SUMMARY_TS_PREFIX);
 
 export function getEventCounter(characterId: string): number {
     if (typeof window === "undefined") return 0;
@@ -259,4 +263,35 @@ export function getLastCoreSummarizedTimestamp(characterId: string): string | nu
 export function setLastCoreSummarizedTimestamp(characterId: string, ts: string): void {
     if (typeof window === "undefined") return;
     kvSet(LAST_CORE_SUMMARY_TS_PREFIX + characterId, ts);
+}
+
+// ── Cognition (L1 认知) counter / timestamp ──
+
+export function getCognitionCounter(characterId: string): number {
+    if (typeof window === "undefined") return 0;
+    const val = kvGet(COGNITION_COUNTER_PREFIX + characterId);
+    return val ? parseInt(val, 10) || 0 : 0;
+}
+
+export function incrementCognitionCounter(characterId: string): number {
+    const next = getCognitionCounter(characterId) + 1;
+    if (typeof window !== "undefined") {
+        kvSet(COGNITION_COUNTER_PREFIX + characterId, String(next));
+    }
+    return next;
+}
+
+export function resetCognitionCounter(characterId: string): void {
+    if (typeof window === "undefined") return;
+    kvSet(COGNITION_COUNTER_PREFIX + characterId, "0");
+}
+
+export function getLastCognitionSummarizedTimestamp(characterId: string): string | null {
+    if (typeof window === "undefined") return null;
+    return kvGet(LAST_COGNITION_SUMMARY_TS_PREFIX + characterId) || null;
+}
+
+export function setLastCognitionSummarizedTimestamp(characterId: string, ts: string): void {
+    if (typeof window === "undefined") return;
+    kvSet(LAST_COGNITION_SUMMARY_TS_PREFIX + characterId, ts);
 }
