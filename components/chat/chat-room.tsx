@@ -298,6 +298,7 @@ function stripWeddingActionTagText(text: string): string {
         .trim();
 }
 
+const CHAT_OFFLINE_DRAFT_PREFIX = "chat-offline-draft:";
 const CHAT_OFFLINE_MODE_PREFIX = "chat-offline-mode:";
 const CHAT_THEATER_MODE_PREFIX = "chat-theater-mode:";
 const GENERATING_LOCK_TTL_MS = 5 * 60 * 1000;
@@ -957,6 +958,7 @@ const ChatTextInputBar = memo(forwardRef<ChatTextInputHandle, {
 }));
 
 const OfflineTextInputBar = memo(forwardRef<OfflineTextInputHandle, {
+    sessionId: string;
     isOfflineGenerating: boolean;
     isSpectator: boolean;
     showEmojiPanel: boolean;
@@ -968,6 +970,7 @@ const OfflineTextInputBar = memo(forwardRef<OfflineTextInputHandle, {
     onSendText: (text: string) => boolean;
     onStopGeneration: () => void;
 }>(function OfflineTextInputBar({
+    sessionId,
     isOfflineGenerating,
     isSpectator,
     showEmojiPanel,
@@ -979,9 +982,19 @@ const OfflineTextInputBar = memo(forwardRef<OfflineTextInputHandle, {
     onSendText,
     onStopGeneration,
 }, ref) {
-    const [inputText, setInputText] = useState("");
-    const inputTextRef = useRef("");
+    const draftKey = CHAT_OFFLINE_DRAFT_PREFIX + sessionId;
+    const [inputText, setInputText] = useState<string>(() => {
+        try { return kvGet(draftKey) || ""; } catch { return ""; }
+    });
+    const inputTextRef = useRef<string>(inputText);
     const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+
+    const persistDraft = useCallback((text: string) => {
+        try {
+            if (text) kvSet(draftKey, text);
+            else kvRemove(draftKey);
+        } catch { /* ignore quota errors */ }
+    }, [draftKey]);
 
     const resetTextareaHeight = () => {
         if (textareaRef.current) textareaRef.current.style.height = "auto";
@@ -994,16 +1007,23 @@ const OfflineTextInputBar = memo(forwardRef<OfflineTextInputHandle, {
         ta.style.height = Math.min(ta.scrollHeight, 120) + "px";
     }, []);
 
+    // 恢复草稿后把输入框高度撑到对应行数
+    useEffect(() => {
+        resizeTextarea();
+    }, [resizeTextarea]);
+
     const setTextAndResize = useCallback((text: string) => {
         inputTextRef.current = text;
         setInputText(text);
+        persistDraft(text);
         requestAnimationFrame(resizeTextarea);
-    }, [resizeTextarea]);
+    }, [resizeTextarea, persistDraft]);
 
     const appendText = useCallback((text: string, options?: { focus?: boolean }) => {
         const nextText = inputTextRef.current + text;
         inputTextRef.current = nextText;
         setInputText(nextText);
+        persistDraft(nextText);
         requestAnimationFrame(() => {
             resizeTextarea();
             if (options?.focus !== false) textareaRef.current?.focus();
@@ -1014,6 +1034,7 @@ const OfflineTextInputBar = memo(forwardRef<OfflineTextInputHandle, {
         clear: () => {
             inputTextRef.current = "";
             setInputText("");
+            persistDraft("");
             resetTextareaHeight();
         },
         setText: setTextAndResize,
@@ -1021,7 +1042,7 @@ const OfflineTextInputBar = memo(forwardRef<OfflineTextInputHandle, {
             if (inputTextRef.current.trim()) return;
             setTextAndResize(text);
         },
-    }), [setTextAndResize]);
+    }), [setTextAndResize, persistDraft]);
 
     const handleSubmit = () => {
         if (isOfflineGenerating) {
@@ -1033,6 +1054,7 @@ const OfflineTextInputBar = memo(forwardRef<OfflineTextInputHandle, {
         if (!onSendText(trimmed)) return;
         inputTextRef.current = "";
         setInputText("");
+        persistDraft("");
         resetTextareaHeight();
     };
 
@@ -1045,6 +1067,7 @@ const OfflineTextInputBar = memo(forwardRef<OfflineTextInputHandle, {
                 onChange={e => {
                     inputTextRef.current = e.target.value;
                     setInputText(e.target.value);
+                    persistDraft(e.target.value);
                     e.target.style.height = "auto";
                     e.target.style.height = Math.min(e.target.scrollHeight, 120) + "px";
                 }}
@@ -1783,7 +1806,6 @@ export function ChatRoom({ session, onBack, onDeleted }: ChatRoomProps) {
         setTransientMessages([]);
         setOfflineMode(kvGet(CHAT_OFFLINE_MODE_PREFIX + session.id) === "1");
         setOfflineVisibleCount(OFFLINE_INITIAL_LOAD);
-        offlineTextInputRef.current?.clear();
         setPendingOfflineUserText("");
         setIsOfflineGenerating(false);
         setActiveOfflineTarget(null);
@@ -4348,6 +4370,7 @@ export function ChatRoom({ session, onBack, onDeleted }: ChatRoomProps) {
             } catch (error: any) {
                 if (!isCurrentOfflineRun() || isAbortLikeError(error)) return;
                 offlineTextInputRef.current?.setText(currentText);
+                try { kvSet(CHAT_OFFLINE_DRAFT_PREFIX + session.id, currentText); } catch { /* ignore */ }
                 showChatToast(`线下生成失败: ${error?.message || String(error)}`, 3000);
             } finally {
                 if (!finishOfflineGenerationRun(session.id, offlineRunId)) return;
@@ -4499,6 +4522,7 @@ export function ChatRoom({ session, onBack, onDeleted }: ChatRoomProps) {
         } catch (error: any) {
             if (!isCurrentOfflineRun() || isAbortLikeError(error)) return;
             offlineTextInputRef.current?.setText(retryInput);
+            try { kvSet(CHAT_OFFLINE_DRAFT_PREFIX + session.id, retryInput); } catch { /* ignore */ }
             showChatToast(`线下重试失败: ${error?.message || String(error)}`, 3000);
         } finally {
             if (!finishOfflineGenerationRun(session.id, offlineRunId)) return;
@@ -6356,6 +6380,7 @@ export function ChatRoom({ session, onBack, onDeleted }: ChatRoomProps) {
             {!isMultiSelectMode && (offlineMode ? (
                 <OfflineTextInputBar
                     key={session.id}
+                    sessionId={session.id}
                     ref={offlineTextInputRef}
                     isOfflineGenerating={isOfflineGenerating}
                     isSpectator={!!session.isGroup && !!session.isSpectator}
