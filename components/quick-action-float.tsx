@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type CSSProperties } from "react";
-import { BookOpen, Check, ChevronDown, Code2, Layers, SlidersHorizontal, UserRound, X } from "lucide-react";
+import { BookOpen, Check, ChevronDown, Code2, Layers, SlidersHorizontal, Sparkles, UserRound, X } from "lucide-react";
+import { Toggle } from "@/components/ui/form";
 import { CHAT_APP_SETTINGS_UPDATED_EVENT, loadChatAppSettings } from "@/lib/chat-storage";
 import {
     getFloatingDockState,
@@ -16,6 +17,8 @@ import {
     getCharacterBinding,
     loadApiConfigs,
     loadBindingConfig,
+    loadImageGenerationSettings,
+    saveImageGenerationSettings,
     loadPresets,
     loadWorldBooks,
     saveBindingConfig,
@@ -25,7 +28,7 @@ import type { ApiConfig, BindingConfig, BindingSlot, PresetConfig, WorldBookConf
 import { loadCharacters } from "@/lib/character-storage";
 import type { Character } from "@/lib/character-types";
 
-type QuickScope = "global" | "character";
+type QuickScope = "global" | "character" | "image";
 type FloatingPosition = { left: number; top: number };
 type PopoverPosition = { left: number; top: number };
 type FloatingDragState = {
@@ -66,6 +69,7 @@ export function QuickActionFloat() {
     const [presets, setPresets] = useState<PresetConfig[]>([]);
     const [worldBooks, setWorldBooks] = useState<WorldBookConfig[]>([]);
     const [characters, setCharacters] = useState<Character[]>([]);
+    const [imageGenEnabled, setImageGenEnabled] = useState(false);
     const [floatingPosition, setFloatingPosition] = useState<FloatingPosition | null>(null);
     const [popoverPosition, setPopoverPosition] = useState<PopoverPosition | null>(null);
     const [draggingFloatingButton, setDraggingFloatingButton] = useState(false);
@@ -91,6 +95,7 @@ export function QuickActionFloat() {
         setPresets(loadPresets());
         setWorldBooks(loadWorldBooks());
         setCharacters(nextCharacters);
+        setImageGenEnabled(loadImageGenerationSettings().enabled);
         setSelectedCharId(prev => {
             if (prev && nextCharacters.some(character => character.id === prev)) return prev;
             return nextCharacters[0]?.id || "";
@@ -121,10 +126,12 @@ export function QuickActionFloat() {
         const handleFocus = () => reloadData();
         window.addEventListener("settings-bindings-updated", handleBindingsUpdated);
         window.addEventListener("settings-presets-updated", handleBindingsUpdated);
+        window.addEventListener("settings-image-generation-updated", handleBindingsUpdated);
         window.addEventListener("focus", handleFocus);
         return () => {
             window.removeEventListener("settings-bindings-updated", handleBindingsUpdated);
             window.removeEventListener("settings-presets-updated", handleBindingsUpdated);
+            window.removeEventListener("settings-image-generation-updated", handleBindingsUpdated);
             window.removeEventListener("focus", handleFocus);
         };
     }, [enabled, reloadData]);
@@ -201,7 +208,7 @@ export function QuickActionFloat() {
     }, [open, floatingPosition, dockState.anchorPosition, draggingFloatingButton]);
 
     const currentSlot: BindingSlot = useMemo(() => {
-        if (scope === "global") return config.globalDefaults || {};
+        if (scope !== "character") return config.globalDefaults || {};
         if (!selectedCharId) return {};
         return getCharacterBinding(config, selectedCharId).defaults;
     }, [config, scope, selectedCharId]);
@@ -249,6 +256,12 @@ export function QuickActionFloat() {
             defaults: { ...binding.defaults, presetId: presetId || undefined },
         }));
     }, [config, persistConfig, scope, selectedCharId]);
+
+    const updateImageGenEnabled = useCallback((enabled: boolean) => {
+        const loaded = loadImageGenerationSettings();
+        saveImageGenerationSettings({ ...loaded, enabled });
+        setImageGenEnabled(enabled);
+    }, []);
 
     const updateWorldBooks = useCallback((worldBookIds: string[]) => {
         const nextIds = worldBookIds.length > 0 ? worldBookIds : undefined;
@@ -491,7 +504,7 @@ export function QuickActionFloat() {
                             <span className="quick-action-title-icon"><SlidersHorizontal size={18} /></span>
                             <div>
                                 <h3>快捷操作</h3>
-                                <p>{scope === "global" ? "全局默认" : selectedCharacter?.name || "角色默认"}</p>
+                                <p>{scope === "global" ? "全局默认" : scope === "image" ? "自动生图" : selectedCharacter?.name || "角色默认"}</p>
                             </div>
                         </div>
                         <button type="button" className="quick-action-icon-btn" onClick={handleClose} aria-label="关闭快捷操作">
@@ -515,6 +528,13 @@ export function QuickActionFloat() {
                             >
                                 角色
                             </button>
+                            <button
+                                type="button"
+                                data-active={scope === "image"}
+                                onClick={() => setScope("image")}
+                            >
+                                生图
+                            </button>
                         </div>
 
                         {scope === "character" ? (
@@ -537,6 +557,22 @@ export function QuickActionFloat() {
                             </label>
                         ) : null}
 
+                        {scope === "image" ? (
+                            <section className="quick-action-section">
+                                <div className="quick-action-section-heading">
+                                    <span><Sparkles size={16} />自动生图</span>
+                                    <small>{imageGenEnabled ? "已开启" : "已关闭"}</small>
+                                </div>
+                                <div className="quick-action-option" data-selected={imageGenEnabled} style={{ cursor: "default" }}>
+                                    <span>启用自动生图</span>
+                                    <Toggle checked={imageGenEnabled} onChange={updateImageGenEnabled} />
+                                </div>
+                                <div className="quick-action-empty" style={{ whiteSpace: "normal", lineHeight: 1.5 }}>
+                                    角色输出照片标签时自动调用图像生成 API。
+                                </div>
+                            </section>
+                        ) : (
+                            <>
                         <section className="quick-action-section" data-disabled={characterDisabled ? "" : undefined}>
                             <div className="quick-action-section-heading">
                                 <span><Code2 size={16} />API</span>
@@ -650,6 +686,8 @@ export function QuickActionFloat() {
                                 </div>
                             )}
                         </section>
+                            </>
+                        )}
                     </div>
                 </div>
             ) : null}
