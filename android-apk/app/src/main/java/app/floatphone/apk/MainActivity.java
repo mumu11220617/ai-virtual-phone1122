@@ -77,6 +77,8 @@ public class MainActivity extends Activity {
     private WebView web;
     private String pendingShareText = null;
     private boolean mainPageLoaded = false;
+    private String lastClipboardText = null;
+    private boolean firstResume = true;
     private FrameLayout root;
     private LinearLayout shopRoot;
     private WebView shopWeb;
@@ -382,6 +384,45 @@ public class MainActivity extends Activity {
         } else {
             super.onBackPressed();
         }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        // 从拼多多/淘宝 App 复制分享链接后切回 Float：自动把剪贴板里的购物分享塞进聊天输入框
+        if (firstResume) {
+            firstResume = false;
+            lastClipboardText = readClipboardText();
+            return;
+        }
+        String clip = readClipboardText();
+        if (clip != null && !clip.isEmpty()
+                && !clip.equals(lastClipboardText)
+                && looksLikeShoppingShare(clip)) {
+            lastClipboardText = clip;
+            deliverSharedText(clip);
+        } else if (clip != null) {
+            lastClipboardText = clip;
+        }
+    }
+
+    private String readClipboardText() {
+        try {
+            ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+            if (cm == null || !cm.hasPrimaryClip()) return "";
+            ClipData clip = cm.getPrimaryClip();
+            if (clip == null || clip.getItemCount() == 0) return "";
+            CharSequence cs = clip.getItemAt(0).coerceToText(this);
+            return cs == null ? "" : cs.toString().trim();
+        } catch (Throwable t) {
+            return "";
+        }
+    }
+
+    private boolean looksLikeShoppingShare(String text) {
+        if (text == null) return false;
+        if (text.length() < 6 || text.length() > 2500) return false;
+        return text.matches("(?is).*(pinduoduo|yangkeduo|goods_id=|拼多多|tb\\.cn|taobao|tmall|淘宝|天猫|p\\.pinduoduo\\.com).*");
     }
 
     @Override
