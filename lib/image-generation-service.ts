@@ -1,5 +1,5 @@
 import type { ImageGenerationSettings, NovelAiPreset } from "./settings-types";
-import { loadImageGenerationSettings, DEFAULT_NOVELAI_PRESET } from "./settings-storage";
+import { loadImageGenerationSettings, DEFAULT_NOVELAI_PRESET, resolveUserIdentity } from "./settings-storage";
 import JSZip from "jszip";
 import { getChatImageFromIndexedDB } from "./chat-asset-storage";
 import { storeMediaBlob } from "./media-cache-storage";
@@ -137,6 +137,17 @@ function buildReferenceImageNote(hasCharacterReference: boolean): string {
   return hasCharacterReference
     ? "参考图顺序说明：第 1 张是角色参考图（只对应角色本人），第 2 张是用户参考图（只对应用户本人）。请让角色的脸跟随角色参考图、用户的脸跟随用户参考图，两张脸不要混合、交换或互相替换。"
     : "参考图说明：第 1 张是用户参考图（用户本人）。请保持用户参考图中的面部身份、五官、发型与年龄感一致，不要生成另一个陌生人物。";
+}
+
+/** 描述里出现“双人/合照/我们在/用户名字”等，才自动带上用户参考图，避免角色单人图被影响 */
+function descriptionMentionsUser(description: string, characterId?: string): boolean {
+  const text = description || "";
+  try {
+    const user = resolveUserIdentity(characterId, "chat");
+    const name = typeof user?.name === "string" ? user.name.trim() : "";
+    if (name.length >= 2 && text.includes(name)) return true;
+  } catch { /* ignore */ }
+  return /(双人|两人|俩人|两个人|二人|合照|合影|同框|自拍|婚纱照|情侣照|情侣|我们|一起|并肩|依偎|牵手|怀里|抱着|亲吻)/.test(text);
 }
 
 function normalizeBaseUrl(baseUrl: string): string {
@@ -804,7 +815,12 @@ export async function generateImageFromConfiguredApi(params: {
     ? await normalizeReferenceImageForEdit(rawReferenceImageDataUrl)
     : null;
   throwIfAborted(params.signal);
-  const rawUserReference = params.userReferenceImageDataUrl?.trim() || "";
+  let rawUserReference = params.userReferenceImageDataUrl?.trim() || "";
+  if (!rawUserReference && settings.userReferenceImage?.assetId && descriptionMentionsUser(description, params.characterId)) {
+    try {
+      rawUserReference = (await getChatImageFromIndexedDB(settings.userReferenceImage.assetId)) || "";
+    } catch { /* ignore */ }
+  }
   const userReferenceImageDataUrl = rawUserReference
     ? await normalizeReferenceImageForEdit(rawUserReference)
     : null;

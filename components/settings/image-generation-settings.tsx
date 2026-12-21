@@ -67,6 +67,7 @@ export function ImageGenerationSettings() {
     const [settings, setSettings] = useState<ImageGenerationSettingsType>(DEFAULT_IMAGE_GENERATION_SETTINGS);
     const [characters, setCharacters] = useState<Character[]>([]);
     const [referencePreviews, setReferencePreviews] = useState<Record<string, string>>({});
+    const [userReferencePreview, setUserReferencePreview] = useState<string | null>(null);
     const [models, setModels] = useState<string[]>([]);
     const [isFetchingModels, setIsFetchingModels] = useState(false);
     const [naiModels, setNaiModels] = useState<string[]>(NOVELAI_COMMON_MODELS);
@@ -126,6 +127,21 @@ export function ImageGenerationSettings() {
         });
         return () => { cancelled = true; };
     }, [settings.characterReferences]);
+
+    useEffect(() => {
+        let cancelled = false;
+        const ref = settings.userReferenceImage;
+        if (!ref?.assetId) {
+            setUserReferencePreview(null);
+            return;
+        }
+        getChatImageFromIndexedDB(ref.assetId).then(dataUrl => {
+            if (!cancelled) setUserReferencePreview(dataUrl || null);
+        }).catch(() => {
+            if (!cancelled) setUserReferencePreview(null);
+        });
+        return () => { cancelled = true; };
+    }, [settings.userReferenceImage]);
 
     useEffect(() => {
         return () => {
@@ -323,6 +339,19 @@ export function ImageGenerationSettings() {
             delete next[characterId];
             return next;
         });
+    };
+
+    const uploadUserReference = async (file: File) => {
+        const assetId = await saveChatImageToIndexedDB(file);
+        persist({
+            ...settings,
+            userReferenceImage: { assetId, updatedAt: Date.now() },
+        });
+    };
+
+    const removeUserReference = () => {
+        persist({ ...settings, userReferenceImage: undefined });
+        setUserReferencePreview(null);
     };
 
     return (
@@ -865,6 +894,64 @@ export function ImageGenerationSettings() {
                     </Alert>
                 </div>
             ) : (
+                <div className="flex flex-col gap-2">
+                    <p className="settings-menu-section-title">User Reference</p>
+                    <div className="menu-group">
+                        <div className="menu-item">
+                            <span className="h-11 w-11 shrink-0 overflow-hidden rounded-xl bg-[var(--c-input)]">
+                                {userReferencePreview ? (
+                                    <img src={userReferencePreview} alt="" className="h-full w-full object-cover" />
+                                ) : (
+                                    <span className="flex h-full w-full items-center justify-center ts-13 font-semibold text-[var(--c-icon)]">
+                                        我
+                                    </span>
+                                )}
+                            </span>
+                            <span className="min-w-0 flex flex-1 flex-col">
+                                <span className="menu-label truncate">用户参考图（你本人）</span>
+                                <span className="menu-desc truncate">
+                                    {userReferencePreview ? "已上传 · 双人图时自动区分两张脸" : "未上传"}
+                                </span>
+                            </span>
+                            <span className="menu-right flex gap-2">
+                                <button
+                                    type="button"
+                                    className="ui-link-btn"
+                                    aria-label="上传用户参考图"
+                                    onClick={() => {
+                                        const input = document.createElement("input");
+                                        input.type = "file";
+                                        input.accept = "image/*";
+                                        input.onchange = async () => {
+                                            const file = input.files?.[0];
+                                            if (file) await uploadUserReference(file);
+                                        };
+                                        input.click();
+                                    }}
+                                >
+                                    <Upload size={18} />
+                                </button>
+                                {userReferencePreview && (
+                                    <button
+                                        type="button"
+                                        className="ui-link-btn"
+                                        data-variant="danger"
+                                        aria-label="删除用户参考图"
+                                        onClick={removeUserReference}
+                                    >
+                                        <Trash2 size={18} />
+                                    </button>
+                                )}
+                            </span>
+                        </div>
+                    </div>
+                    <span className="menu-desc ml-1">
+                        双人/合照会在描述里自动带两张参考图：第 1 张角色、第 2 张用户；单人角色图不会带上用户参考图。
+                    </span>
+                </div>
+
+            )}
+            {settings.provider !== "novelai" && (
                 <div className="flex flex-col gap-2">
                     <p className="settings-menu-section-title">Character References</p>
                     <div className="menu-group">

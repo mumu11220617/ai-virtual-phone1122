@@ -293,27 +293,52 @@ interface TextPhotoModalProps {
 
 export function TextPhotoModal({ onSend, onClose }: TextPhotoModalProps) {
     const [text, setText] = useState("");
+    const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+
+    useEffect(() => {
+        const ta = textareaRef.current;
+        if (!ta) return;
+        ta.style.height = "auto";
+        ta.style.height = Math.min(ta.scrollHeight, 220) + "px";
+    }, [text]);
 
     return (
         <div className="modal-overlay" onClick={onClose}>
             <div onClick={e => e.stopPropagation()} className="modal-dialog">
                 <div className="ts-16 font-semibold text-center text-[var(--c-text)]">文字图片</div>
-                <div className="w-full h-[100px] rounded-xl flex items-center justify-center ui-placeholder-gradient">
-                    <span className="ts-13 text-[var(--c-text)] opacity-60 px-4 text-center leading-relaxed">
+                <div className="w-full rounded-xl flex items-center justify-center ui-placeholder-gradient overflow-hidden px-3" style={{ minHeight: "100px", maxHeight: "130px" }}>
+                    <span
+                        className="ts-13 text-[var(--c-text)] opacity-60 text-center leading-relaxed"
+                        style={{
+                            display: "-webkit-box",
+                            WebkitLineClamp: 3,
+                            WebkitBoxOrient: "vertical",
+                            overflow: "hidden",
+                            wordBreak: "break-word",
+                        } as any}
+                    >
                         {text.trim() || "输入文字，生成图片"}
                     </span>
                 </div>
                 <textarea
+                    ref={textareaRef}
                     value={text}
                     onChange={e => setText(e.target.value)}
                     placeholder="描述图片内容..."
                     className="ui-input w-full"
-                    rows={3}
-                    style={{ resize: "none" }}
+                    rows={4}
+                    style={{
+                        resize: "none",
+                        minHeight: "92px",
+                        maxHeight: "220px",
+                        overflowY: "auto",
+                        wordBreak: "break-word",
+                    }}
                 />
-                <div className="flex gap-3 w-full">
-                    <button onClick={onClose} className="ui-btn ui-btn-ghost ui-btn-bordered-ghost flex-1">取消</button>
+                <div className="flex gap-3 w-full" style={{ position: "relative", zIndex: 2 }}>
+                    <button type="button" onClick={onClose} className="ui-btn ui-btn-ghost ui-btn-bordered-ghost flex-1">取消</button>
                     <button
+                        type="button"
                         onClick={() => { if (text.trim()) onSend(text.trim()); }}
                         disabled={!text.trim()}
                         className="ui-btn ui-btn-success flex-1"

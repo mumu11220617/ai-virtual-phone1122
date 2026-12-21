@@ -745,6 +745,15 @@ function normalizeImageGenerationSettings(settings: Partial<ImageGenerationSetti
     const refs = settings?.characterReferences && typeof settings.characterReferences === "object"
         ? settings.characterReferences
         : {};
+    const rawUserRef = settings?.userReferenceImage && typeof settings.userReferenceImage === "object"
+        ? settings.userReferenceImage
+        : null;
+    const userReferenceImage = rawUserRef && typeof rawUserRef.assetId === "string" && rawUserRef.assetId.trim()
+        ? {
+            assetId: rawUserRef.assetId,
+            updatedAt: typeof rawUserRef.updatedAt === "number" ? rawUserRef.updatedAt : Date.now(),
+        }
+        : undefined;
     const provider = settings?.provider === "novelai" ? "novelai" : "openai";
     const requestMode = settings?.requestMode === "server" || settings?.requestMode === "direct"
         ? settings.requestMode
@@ -810,6 +819,7 @@ function normalizeImageGenerationSettings(settings: Partial<ImageGenerationSetti
         activeOpenAiPresetId,
         novelai,
         characterReferences: refs,
+        userReferenceImage,
         imageHosting: {
             ...DEFAULT_IMAGE_GENERATION_SETTINGS.imageHosting,
             ...hosting,

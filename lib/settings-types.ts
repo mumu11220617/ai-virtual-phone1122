@@ -245,6 +245,11 @@ export type ImageGenerationSettings = {
         assetId: string;
         updatedAt: number;
     }>;
+    /** 用户本人的参考图：双人图时和角色参考图一起发给模型，按“第1张角色、第2张用户”区分 */
+    userReferenceImage?: {
+        assetId: string;
+        updatedAt: number;
+    };
     imageHosting: ImageHostingSettings;
 };
 

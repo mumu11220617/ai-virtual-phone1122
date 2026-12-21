@@ -2034,6 +2034,24 @@ export async function buildChatPromptMessages(
             _debugMeta: { marker: "share_link_guide" },
         });
     }
+    // 图片参考图说明：让角色在双人图里明确写出“双人/用户名字”，系统据此带上用户参考图并区分两张脸
+    if (!session.isGroup) {
+        const imageRefUserName = userIdentity?.name?.trim() || "用户";
+        const imageReferenceGuide = [
+            "用户可能同时配置了「角色参考图」和「用户本人的参考图」。",
+            "生成照片/图片时：",
+            `- 画面里只有你自己：照常用 [照片:使用参考图:...]，描述里不要写“双人/合照/我们/${imageRefUserName}”。`,
+            `- 画面里同时有你和${imageRefUserName}（双人合照、婚纱照、一起自拍等）：描述里明确写出“双人合照”或“和${imageRefUserName}一起”或“我们俩”，系统会自动同时带上两张参考图（第1张=角色、第2张=${imageRefUserName}），两张脸按各自参考图对应。`,
+            `- 画面里只有${imageRefUserName}一个人：描述里写“${imageRefUserName}的自拍/单人照”，系统会自动带上${imageRefUserName}的参考图。`,
+        ].join("\n");
+        const firstNonSystemImageRef = llmMessages.findIndex(message => message.role !== "system");
+        const insertAtImageRef = firstNonSystemImageRef < 0 ? llmMessages.length : firstNonSystemImageRef;
+        llmMessages.splice(insertAtImageRef, 0, {
+            role: "system",
+            content: imageReferenceGuide,
+            _debugMeta: { marker: "image_ref_guide" },
+        });
+    }
     // 囍临门婚庆公司：仅私聊注入婚姻档案/指令提示（user 看不到这条 system 消息）
     if (!session.isGroup && resolvedAppId === "chat") {
         const lastUserMessage = [...promptHistory].reverse().find(
