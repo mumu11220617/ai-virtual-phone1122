@@ -283,6 +283,40 @@ export function matchesActiveTags(requiredTags: string[] | null | undefined, act
     return requiredTags.every((tag) => activeTags.includes(tag));
 }
 
+/**
+ * 已知的「功能范围」标签全集。
+ *
+ * 预设作者有时会给条目挂自己的命名空间标签（例如 ["chat","text","riyuexi"]），
+ * 这类标签不是功能范围、也不在 activeTags 里；如果照旧要求「条目所有 tags 都被
+ * activeTags 包含」，这些条目会被静默过滤掉（表现就是「预设里写了但聊天没读到」）。
+ * 因此过滤时只有已知范围标签参与判断。
+ */
+const KNOWN_SCOPE_TAGS = new Set<string>([
+    ...CONTENT_SCOPE_TAG_GROUPS.flatMap((group) => [
+        ...group.tags,
+        ...group.minors.flatMap((minor) => minor.tags),
+    ]),
+    ...CHECKPHONE_TAG_PROFILES.flatMap((profile) => profile.tags),
+]);
+
+export function isKnownScopeTag(tag: string): boolean {
+    return KNOWN_SCOPE_TAGS.has(tag);
+}
+
+/**
+ * 预设条目 / 提示词条目的标签过滤。
+ * - 条目带已知功能范围标签时：这些范围标签必须全部命中 activeTags；
+ *   额外夹带的非范围标签（作者命名空间等）忽略。
+ * - 条目完全不带已知范围标签时：保持原规则（全部 tag 都要命中），
+ *   避免把本版本不认识的新功能标签（如 qbox）误判为通用。
+ */
+export function matchesPromptScopeTags(requiredTags: string[] | null | undefined, activeTags: string[]): boolean {
+    if (!requiredTags || requiredTags.length === 0) return true;
+    const scopeTags = requiredTags.filter(isKnownScopeTag);
+    if (scopeTags.length === 0) return requiredTags.every((tag) => activeTags.includes(tag));
+    return scopeTags.every((tag) => activeTags.includes(tag));
+}
+
 export function filterTagScopedItems<T extends { tags?: string[] }>(items: T[], activeTags: string[]): T[] {
     return items.filter((item) => matchesActiveTags(item.tags, activeTags));
 }

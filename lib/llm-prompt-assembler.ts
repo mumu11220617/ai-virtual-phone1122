@@ -9,7 +9,7 @@ import { MacroEngine, postProcessTrim } from "./macro-engine";
 import type { RecentBlock, UnifiedRecentItem } from "./short-term-assembler";
 import { readDwellingLayoutCache } from "./dwelling-storage";
 import { formatDwellingContext } from "./dwelling-engine";
-import { matchesActiveTags } from "./content-tag-utils";
+import { matchesActiveTags, matchesPromptScopeTags } from "./content-tag-utils";
 import { formatXiaohongshuShareForPrompt } from "./chat-share";
 import { stripStateAndInnerForPrompt } from "./prompt-sanitizer";
 import { formatPromptTimestamp, getPromptTimestampOptionsForTimeContext, resolvePromptTimeAware, type PromptTimestampOptions } from "./prompt-time";
@@ -774,10 +774,11 @@ export function assemblePromptPayload(input: AssemblerInput): LLMMessage[] {
 
             if (!isPromptEnabled(p, preset!.prompt_order)) continue;
 
-            // Tag-based filtering: entry's tags must ALL be present in activeTags
+            // Tag-based filtering: entry's scope tags must ALL be present in activeTags
+            // （作者自定义命名空间标签不参与过滤，见 matchesPromptScopeTags）
             if (filterEnabled && !p.marker) {
                 const entryTags = getPromptTags(p);
-                if (entryTags && !entryTags.every(t => activeTags.includes(t))) continue;
+                if (entryTags && !matchesPromptScopeTags(entryTags, activeTags)) continue;
             }
 
             if (p.marker) {
@@ -2048,7 +2049,7 @@ export function assembleGroupPromptPayload(input: GroupAssemblerInput): LLMMessa
             if (!isPromptEnabled(p, preset!.prompt_order)) continue;
 
             const gcTags = getPromptTags(p);
-            if (gcTags && !gcTags.every(t => activeTags.includes(t))) continue;
+            if (gcTags && !matchesPromptScopeTags(gcTags, activeTags)) continue;
 
             if (p.marker) {
                 // Skip markers (handled in <member> blocks or at group level)

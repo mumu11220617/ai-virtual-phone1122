@@ -71,7 +71,7 @@ import type { ToolCall, ToolResult } from "./tool-executor";
 import { getCustomStickerNames, getCustomStickerExample } from "./custom-sticker-storage";
 import { formatCustomAppChatDirectivesForPrompt } from "./custom-app-chat-directives";
 import { loadAllTracks } from "./music-storage";
-import { getActiveAppTags } from "./content-tag-utils";
+import { getActiveAppTags, matchesPromptScopeTags } from "./content-tag-utils";
 import { isNeteaseConfigured, getUserPlaylists, getPlaylistTracks, checkLoginStatus, loadMusicApiConfig } from "./music-service";
 import { buildCalendarScheduleMarker, getCurrentCalendarScheduleForPrompt } from "./calendar-storage";
 import { buildWeddingPromptForChat } from "./wedding-prompt";
@@ -460,7 +460,7 @@ function presetIncludesToolsMacro(preset: PresetConfig | null, appId: string, ap
         if (!/\{\{\s*tools\s*\}\}/.test(prompt.content)) return false;
         if (prompt.marker) return true;
         const promptTags = getPromptFilterTags(prompt);
-        return !promptTags || promptTags.every(tag => activeTags.includes(tag));
+        return !promptTags || matchesPromptScopeTags(promptTags, activeTags);
     });
 }
 
