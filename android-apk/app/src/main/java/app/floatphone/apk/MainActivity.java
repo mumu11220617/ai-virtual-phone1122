@@ -431,7 +431,11 @@ public class MainActivity extends Activity {
 
         TextView switchBtn = shopBarButton("换");
         switchBtn.setOnClickListener(v -> toggleShopPlatform());
-        bar.addView(switchBtn, new LinearLayout.LayoutParams(dp(40), dp(40)));
+        bar.addView(switchBtn, new LinearLayout.LayoutParams(dp(34), dp(40)));
+
+        TextView openAppBtn = shopBarButton("去App");
+        openAppBtn.setOnClickListener(v -> openShopInApp());
+        bar.addView(openAppBtn, new LinearLayout.LayoutParams(dp(48), dp(40)));
 
         TextView extractBtn = shopBarButton("发给角色");
         extractBtn.setOnClickListener(v -> extractShopPage());
@@ -491,6 +495,16 @@ public class MainActivity extends Activity {
                     if (t == null || t.trim().isEmpty()) t = url;
                     shopTitle.setText(t);
                 }
+                // 拼多多网页版被风控时会统一显示“商品已售罄”，提示可以一键去 App 看
+                view.evaluateJavascript(
+                        "(function(){try{return document.body&&document.body.innerText.indexOf('商品已售罄')>=0}catch(e){return false}})()",
+                        value -> {
+                            if ("true".equals(value)) {
+                                Toast.makeText(MainActivity.this,
+                                        "网页版被限制显示了，点右上「去App」看这个商品",
+                                        Toast.LENGTH_LONG).show();
+                            }
+                        });
             }
         });
 
@@ -540,6 +554,50 @@ public class MainActivity extends Activity {
         } else {
             shopPlatform = "taobao";
             shopWeb.loadUrl(SHOP_TAOBAO_HOME);
+        }
+    }
+
+    /** 把当前网页地址转成对应购物 App 的 scheme，直接拉起 App（不经过系统浏览器） */
+    private void openShopInApp() {
+        if (shopWeb == null) return;
+        String url = shopWeb.getUrl();
+        if (url == null || !(url.startsWith("http://") || url.startsWith("https://"))) {
+            Toast.makeText(this, "当前页面不能打开 App", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        Uri uri = Uri.parse(url);
+        String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase(Locale.US);
+        boolean isTaobao = "taobao".equals(shopPlatform)
+                || host.contains("taobao") || host.contains("tmall") || host.contains("tb.cn");
+        String pkg = isTaobao ? "com.taobao.taobao" : "com.xunmeng.pinduoduo";
+        if (getPackageManager().getLaunchIntentForPackage(pkg) == null) {
+            Toast.makeText(this,
+                    isTaobao ? "没装淘宝 App" : "没装拼多多 App", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        Uri target;
+        if (isTaobao) {
+            target = Uri.parse("taobao://" + url.replaceFirst("^https?://", ""));
+        } else {
+            String path = uri.getPath();
+            if (path == null || path.isEmpty()) path = "/";
+            String q = uri.getQuery();
+            target = Uri.parse("pinduoduo://com.xunmeng.pinduoduo" + path
+                    + (q != null && !q.isEmpty() ? "?" + q : ""));
+        }
+        try {
+            Intent i = new Intent(Intent.ACTION_VIEW, target);
+            i.setPackage(pkg);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
+        } catch (Throwable t) {
+            try {
+                Intent launch = getPackageManager().getLaunchIntentForPackage(pkg);
+                if (launch != null) startActivity(launch);
+                Toast.makeText(this, "这个页面 App 打不开，已打开 App 首页", Toast.LENGTH_LONG).show();
+            } catch (Throwable ignored) {
+                Toast.makeText(this, "打开 App 失败", Toast.LENGTH_SHORT).show();
+            }
         }
     }
 
