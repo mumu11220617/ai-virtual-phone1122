@@ -75,6 +75,8 @@ public class MainActivity extends Activity {
     private static final int REQ_FILE = 7001;
 
     private WebView web;
+    private String pendingShareText = null;
+    private boolean mainPageLoaded = false;
     private FrameLayout root;
     private LinearLayout shopRoot;
     private WebView shopWeb;
@@ -97,6 +99,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        pendingShareText = extractSharedText(getIntent());
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             getWindow().getAttributes().layoutInDisplayCutoutMode =
@@ -203,6 +206,18 @@ public class MainActivity extends Activity {
             public void onPageFinished(WebView view, String url) {
                 // 只做一件事：留个钩子，将来排查用
                 view.evaluateJavascript("window.__floatapk = true;", null);
+                mainPageLoaded = true;
+                if (pendingShareText != null && !pendingShareText.isEmpty()) {
+                    final String shared = pendingShareText;
+                    pendingShareText = null;
+                    // 等 React 把聊天输入框挂出来再投递；晚一点再投一次兜底
+                    web.postDelayed(new Runnable() {
+                        @Override
+                        public void run() {
+                            deliverSharedText(shared);
+                        }
+                    }, 1500);
+                }
             }
         });
 
@@ -309,6 +324,51 @@ public class MainActivity extends Activity {
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
         if (hasFocus) goFullscreen();
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        String shared = extractSharedText(intent);
+        if (shared != null && !shared.isEmpty()) {
+            if (mainPageLoaded && web != null) {
+                deliverSharedText(shared);
+            } else {
+                pendingShareText = shared;
+            }
+        }
+    }
+
+    /** 从「分享到 Float」的 Intent 里取文字（拼多多/淘宝分享文案通常带标题+链接） */
+    private String extractSharedText(Intent intent) {
+        if (intent == null || !Intent.ACTION_SEND.equals(intent.getAction())) return null;
+        String type = intent.getType();
+        if (type == null || !type.startsWith("text/")) return null;
+        CharSequence body = intent.getCharSequenceExtra(Intent.EXTRA_TEXT);
+        CharSequence subject = intent.getCharSequenceExtra(Intent.EXTRA_SUBJECT);
+        String t = body == null ? "" : body.toString().trim();
+        String s = subject == null ? "" : subject.toString().trim();
+        if (t.isEmpty() && s.isEmpty()) return null;
+        if (!s.isEmpty() && !t.contains(s)) return s + "\n" + t;
+        return t.isEmpty() ? s : t;
+    }
+
+    /** 把分享来的文字放进聊天输入框（同时设一个待取变量，防止聊天页还没挂载时事件丢失） */
+    private void deliverSharedText(String text) {
+        if (text == null || text.trim().isEmpty()) return;
+        hideShop();
+        if (web == null) return;
+        String quoted = JSONObject.quote(text);
+        String js = "(function(){try{window.__floatPendingShareText=" + quoted
+                + ";window.dispatchEvent(new CustomEvent('float-shop-result',{detail:{text:" + quoted
+                + "}}));}catch(e){}})();";
+        web.evaluateJavascript(js, null);
+        try {
+            ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+            if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("float分享", text));
+        } catch (Throwable ignored) { }
+        Toast.makeText(this, "分享内容已放进聊天输入框", Toast.LENGTH_LONG).show();
     }
 
     @Override

@@ -623,10 +623,33 @@ const BUILTIN_SEARCH: RestToolConfig = {
     updatedAt: 0,
 };
 
+const BUILTIN_WEB_SEARCH: RestToolConfig = {
+    id: "builtin_web_search",
+    name: "联网搜索",
+    description: "搜索网页获取实时信息，返回标题、链接和摘要（免费，无需配置；配置 TAVILY_API_KEY 后自动走 Tavily）",
+    endpoint: "/api/web-search",
+    method: "GET",
+    parameterSchema: JSON.stringify({
+        type: "object",
+        properties: {
+            query: { type: "string", description: "搜索关键词" },
+            limit: { type: "number", description: "返回条数，1-8，默认 5" },
+        },
+        required: ["query"],
+    }),
+    directFetch: true,
+    enabled: true,
+    builtIn: true,
+    createdBy: "ai",
+    createdAt: 0,
+    updatedAt: 0,
+};
+
 const BUILTIN_REST_TOOLS: RestToolConfig[] = [
     BUILTIN_WEB_READER,
     BUILTIN_WEATHER,
     BUILTIN_SEARCH,
+    BUILTIN_WEB_SEARCH,
 ];
 
 function mergeBuiltinRestTool(existing: RestToolConfig | undefined, builtin: RestToolConfig): RestToolConfig {

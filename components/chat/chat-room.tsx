@@ -710,11 +710,11 @@ const ChatTextInputBar = memo(forwardRef<ChatTextInputHandle, {
         });
     }, []);
 
-    // 原生购物网页「发给角色」后会派发 float-shop-result，把提取到的商品清单塞进输入框
+    // 原生购物网页「发给角色」/从拼多多等 App「分享到 Float」→ 把文字塞进输入框
     useEffect(() => {
         setHasShopBridge(!!(window as any).AndroidShop);
-        const onShopResult = (ev: Event) => {
-            const text = ((ev as CustomEvent<{ text?: string }>).detail?.text || "").trim();
+        const applySharedText = (raw: string) => {
+            const text = raw.trim();
             if (!text) return;
             setInputText(prev => (prev.trim() ? prev.replace(/\s+$/, "") + "\n\n" + text : text));
             requestAnimationFrame(() => {
@@ -724,7 +724,17 @@ const ChatTextInputBar = memo(forwardRef<ChatTextInputHandle, {
                 ta.style.height = Math.min(ta.scrollHeight, 120) + "px";
             });
         };
+        const onShopResult = (ev: Event) => {
+            (window as any).__floatPendingShareText = "";
+            applySharedText((ev as CustomEvent<{ text?: string }>).detail?.text || "");
+        };
         window.addEventListener("float-shop-result", onShopResult);
+        // 事件到达时聊天页可能还没挂载：读一次提前存下的待取文字
+        const pending = (window as any).__floatPendingShareText;
+        if (typeof pending === "string" && pending.trim()) {
+            (window as any).__floatPendingShareText = "";
+            applySharedText(pending);
+        }
         return () => window.removeEventListener("float-shop-result", onShopResult);
     }, []);
 
@@ -1060,17 +1070,26 @@ const OfflineTextInputBar = memo(forwardRef<OfflineTextInputHandle, {
         });
     }, [resizeTextarea]);
 
-    // 购物网页提取结果 → 线下模式输入框
+    // 购物网页提取结果 / 从 App 分享到 Float → 线下模式输入框
     useEffect(() => {
-        const onShopResult = (ev: Event) => {
-            const text = ((ev as CustomEvent<{ text?: string }>).detail?.text || "").trim();
+        const applySharedText = (raw: string) => {
+            const text = raw.trim();
             if (!text) return;
             const prev = inputTextRef.current;
             const next = prev.trim() ? prev.replace(/\s+$/, "") + "\n\n" + text : text;
             setTextAndResize(next);
             requestAnimationFrame(() => textareaRef.current?.focus());
         };
+        const onShopResult = (ev: Event) => {
+            (window as any).__floatPendingShareText = "";
+            applySharedText((ev as CustomEvent<{ text?: string }>).detail?.text || "");
+        };
         window.addEventListener("float-shop-result", onShopResult);
+        const pending = (window as any).__floatPendingShareText;
+        if (typeof pending === "string" && pending.trim()) {
+            (window as any).__floatPendingShareText = "";
+            applySharedText(pending);
+        }
         return () => window.removeEventListener("float-shop-result", onShopResult);
     }, [setTextAndResize]);
 
