@@ -73,6 +73,29 @@ async function searchDuckDuckGoLite(query: string, limit: number): Promise<Searc
     return items;
 }
 
+async function searchBingRss(query: string, limit: number): Promise<SearchItem[]> {
+    const res = await fetch(`https://www.bing.com/search?format=rss&q=${encodeURIComponent(query)}`, {
+        headers: {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0 Safari/537.36",
+            "Accept-Language": "zh-CN,zh;q=0.9",
+        },
+        signal: AbortSignal.timeout(15000),
+    });
+    if (!res.ok) return [];
+    const xml = await res.text();
+    const items: SearchItem[] = [];
+    const re = /<item>([\s\S]*?)<\/item>/gi;
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(xml)) && items.length < limit) {
+        const block = m[1];
+        const title = stripHtml((block.match(/<title>([\s\S]*?)<\/title>/i) || [])[1] || "");
+        const link = decodeEntities((block.match(/<link>([\s\S]*?)<\/link>/i) || [])[1] || "").trim();
+        const desc = stripHtml((block.match(/<description>([\s\S]*?)<\/description>/i) || [])[1] || "").slice(0, 240);
+        if (title && /^https?:\/\//i.test(link)) items.push({ title, url: link, snippet: desc });
+    }
+    return items;
+}
+
 async function search360(query: string, limit: number): Promise<SearchItem[]> {
     const res = await fetch(`https://www.so.com/s?q=${encodeURIComponent(query)}`, {
         headers: {
@@ -128,6 +151,13 @@ export async function GET(req: NextRequest) {
             if (items.length > 0) provider = "DuckDuckGo";
             tries.push(`ddg:${items.length}`);
         } catch (e) { tries.push(`ddg:err:${e instanceof Error ? e.message : "x"}`); }
+    }
+    if (items.length === 0) {
+        try {
+            items = await searchBingRss(query, limit);
+            if (items.length > 0) provider = "Bing";
+            tries.push(`bing:${items.length}`);
+        } catch (e) { tries.push(`bing:err:${e instanceof Error ? e.message : "x"}`); }
     }
     if (items.length === 0) {
         try {
