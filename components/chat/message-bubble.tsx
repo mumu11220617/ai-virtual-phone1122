@@ -475,7 +475,19 @@ const MARKDOWN_COMPONENTS = {
             <table {...props} />
         </div>
     ),
-    a: ({ node, ...props }: any) => <a className="chat-markdown-link" target="_blank" rel="noreferrer" {...props} />,
+    a: ({ node, ...props }: any) => {
+        const href = typeof props.href === "string" ? props.href : "";
+        const handleClick = (e: any) => {
+            // APK 内：聊天里的链接不跳系统浏览器，交给内置购物 WebView 打开（保留拼多多/淘宝登录态）
+            if (/^https?:\/\//i.test(href) && typeof window !== "undefined" && (window as any).AndroidShop?.openUrl) {
+                e.preventDefault();
+                try { (window as any).AndroidShop.openUrl(href); } catch { /* ignore */ }
+                return;
+            }
+            props.onClick?.(e);
+        };
+        return <a className="chat-markdown-link" target="_blank" rel="noreferrer" {...props} onClick={handleClick} />;
+    },
     user: ({ node, ...props }: any) => <span className="rm-user" {...props} />,
     prologue: ({ node, ...props }: any) => <div className="rm-prologue" {...props} />,
     profile: ({ node, ...props }: any) => <div className="rm-profile" {...props} />,

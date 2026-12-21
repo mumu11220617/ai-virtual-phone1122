@@ -520,7 +520,7 @@ public class MainActivity extends Activity {
 
     private void openShopUrl(String url) {
         if (shopRoot == null) ensureShop();
-        shopPlatform = url.contains("taobao") || url.contains("tmall") ? "taobao" : "pdd";
+        shopPlatform = url.contains("taobao") || url.contains("tmall") || url.contains("tb.cn") ? "taobao" : "pdd";
         shopRoot.setVisibility(View.VISIBLE);
         shopVisible = true;
         if (shopWeb != null) {
