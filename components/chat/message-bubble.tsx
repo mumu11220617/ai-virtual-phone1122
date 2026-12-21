@@ -478,11 +478,20 @@ const MARKDOWN_COMPONENTS = {
     a: ({ node, ...props }: any) => {
         const href = typeof props.href === "string" ? props.href : "";
         const handleClick = (e: any) => {
-            // APK 内：聊天里的链接不跳系统浏览器，交给内置购物 WebView 打开（保留拼多多/淘宝登录态）
-            if (/^https?:\/\//i.test(href) && typeof window !== "undefined" && (window as any).AndroidShop?.openUrl) {
-                e.preventDefault();
-                try { (window as any).AndroidShop.openUrl(href); } catch { /* ignore */ }
-                return;
+            // APK 内：拼多多/淘宝链接优先直接拉起真 App（登录态还在，避免网页登录反复失效）；
+            // 没装 App 时原生会退回内置购物 WebView。其他链接仍在内置 WebView 打开，不跳系统浏览器。
+            if (/^https?:\/\//i.test(href) && typeof window !== "undefined") {
+                const bridge = (window as any).AndroidShop;
+                if (/(pinduoduo|yangkeduo|taobao|tmall|tb\.cn)/i.test(href) && bridge?.openAppUrl) {
+                    e.preventDefault();
+                    try { bridge.openAppUrl(href); } catch { /* ignore */ }
+                    return;
+                }
+                if (bridge?.openUrl) {
+                    e.preventDefault();
+                    try { bridge.openUrl(href); } catch { /* ignore */ }
+                    return;
+                }
             }
             props.onClick?.(e);
         };

@@ -19,7 +19,20 @@ function expandToolMacros(text: string, context?: ToolSchemaFormatContext): stri
 export function formatToolsForPrompt(tools: EnabledTool[]): string {
     if (tools.length === 0) return "";
 
-    const toolList = tools.map(t => `${t.name}: ${t.description}`).join("\n");
+    const toolList = tools.map(t => {
+        let hint = "";
+        if (t.source === "rest") {
+            try {
+                const schema = JSON.parse(t.parameterSchema || "{}");
+                const props = schema && typeof schema === "object"
+                    ? (schema.properties as Record<string, unknown> | undefined) || {}
+                    : {};
+                const keys = Object.keys(props);
+                if (keys.length > 0) hint = `（参数：${keys.join("、")}；可直接执行）`;
+            } catch { /* ignore */ }
+        }
+        return `${t.name}: ${t.description}${hint}`;
+    }).join("\n");
 
     return [
         "<available_actions>",
@@ -28,8 +41,8 @@ export function formatToolsForPrompt(tools: EnabledTool[]): string {
         toolList,
         "",
         "使用步骤：",
-        "1. 需要系统处理某个动作类别时，先用 [获取指令:动作类别名] 获取可执行动作格式。",
-        "2. 获取指令后，用 [执行动作:动作名(参数JSON)] 输出动作指令；不要编造动作，不需要动作时正常聊天即可。*如果上下文中已经获取过某个指令，则不要重复获取，需要时，直接执行前面获取过的指令即可*",
+        "1. 标了「可直接执行」的动作，直接输出 [执行动作:动作名({参数JSON})]，不需要先获取指令。",
+        "2. 其他动作先用 [获取指令:动作类别名] 获取可执行动作格式，再用 [执行动作:动作名(参数JSON)] 输出动作指令；不要编造动作，不需要动作时正常聊天即可。*如果上下文中已经获取过某个指令，则不要重复获取，需要时，直接执行前面获取过的指令即可*",
         "",
         "</available_actions>",
     ].join("\n");

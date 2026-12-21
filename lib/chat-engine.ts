@@ -2018,6 +2018,22 @@ export async function buildChatPromptMessages(
             _debugMeta: { marker: "cognition_state" },
         });
     }
+    // 购物分享链接说明：拼多多/淘宝链接不要抓取（会卡登录），直接读分享文案
+    if (!session.isGroup) {
+        const shareGuide = [
+            "用户从拼多多/淘宝 App 分享过来的文案通常直接带商品标题、规格、价格和链接。",
+            "拼多多/淘宝网页版商品页需要登录、经常卡在登录页或被风控，不要调用「查看网页」「联网搜索」等工具去打开或抓取这些商品链接，也不要假装自己点开了页面。",
+            "直接根据分享文案里的标题/价格/规格来判断和挑选；确实需要看图片或详情时，请用户截图发来。",
+            "如果用户一次分享多个商品，直接对比文案里的信息帮用户挑，不需要为每个链接调用工具。",
+        ].join("\n");
+        const firstNonSystemShare = llmMessages.findIndex(message => message.role !== "system");
+        const insertAtShare = firstNonSystemShare < 0 ? llmMessages.length : firstNonSystemShare;
+        llmMessages.splice(insertAtShare, 0, {
+            role: "system",
+            content: shareGuide,
+            _debugMeta: { marker: "share_link_guide" },
+        });
+    }
     // 囍临门婚庆公司：仅私聊注入婚姻档案/指令提示（user 看不到这条 system 消息）
     if (!session.isGroup && resolvedAppId === "chat") {
         const lastUserMessage = [...promptHistory].reverse().find(

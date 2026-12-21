@@ -484,6 +484,19 @@ public class MainActivity extends Activity {
                 }
             });
         }
+
+        @JavascriptInterface
+        public void openAppUrl(final String url) {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    if (url == null || !(url.startsWith("http://") || url.startsWith("https://"))) return;
+                    if (!launchShoppingApp(url)) {
+                        openShopUrl(url); // 没装 App 就退回内置网页
+                    }
+                }
+            });
+        }
     }
 
     private void showShopChooser() {
@@ -659,23 +672,16 @@ public class MainActivity extends Activity {
     }
 
     /** 把当前网页地址转成对应购物 App 的 scheme，直接拉起 App（不经过系统浏览器） */
-    private void openShopInApp() {
-        if (shopWeb == null) return;
-        String url = shopWeb.getUrl();
-        if (url == null || !(url.startsWith("http://") || url.startsWith("https://"))) {
-            Toast.makeText(this, "当前页面不能打开 App", Toast.LENGTH_SHORT).show();
-            return;
-        }
+    /** 把拼多多/淘宝链接转成 App scheme 并拉起真 App；成功返回 true */
+    private boolean launchShoppingApp(String url) {
+        if (url == null || !(url.startsWith("http://") || url.startsWith("https://"))) return false;
         Uri uri = Uri.parse(url);
         String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase(Locale.US);
-        boolean isTaobao = "taobao".equals(shopPlatform)
-                || host.contains("taobao") || host.contains("tmall") || host.contains("tb.cn");
+        boolean isTaobao = host.contains("taobao") || host.contains("tmall") || host.contains("tb.cn");
+        boolean isPdd = host.contains("pinduoduo") || host.contains("yangkeduo");
+        if (!isTaobao && !isPdd) return false;
         String pkg = isTaobao ? "com.taobao.taobao" : "com.xunmeng.pinduoduo";
-        if (getPackageManager().getLaunchIntentForPackage(pkg) == null) {
-            Toast.makeText(this,
-                    isTaobao ? "没装淘宝 App" : "没装拼多多 App", Toast.LENGTH_SHORT).show();
-            return;
-        }
+        if (getPackageManager().getLaunchIntentForPackage(pkg) == null) return false;
         Uri target;
         if (isTaobao) {
             target = Uri.parse("taobao://" + url.replaceFirst("^https?://", ""));
@@ -691,15 +697,25 @@ public class MainActivity extends Activity {
             i.setPackage(pkg);
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             startActivity(i);
+            return true;
         } catch (Throwable t) {
-            try {
-                Intent launch = getPackageManager().getLaunchIntentForPackage(pkg);
-                if (launch != null) startActivity(launch);
-                Toast.makeText(this, "这个页面 App 打不开，已打开 App 首页", Toast.LENGTH_LONG).show();
-            } catch (Throwable ignored) {
-                Toast.makeText(this, "打开 App 失败", Toast.LENGTH_SHORT).show();
-            }
+            return false;
         }
+    }
+
+    private void openShopInApp() {
+        if (shopWeb == null) return;
+        String url = shopWeb.getUrl();
+        if (url == null || !(url.startsWith("http://") || url.startsWith("https://"))) {
+            Toast.makeText(this, "当前页面不能打开 App", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (launchShoppingApp(url)) return;
+        Uri uri = Uri.parse(url);
+        String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase(Locale.US);
+        boolean isTaobao = host.contains("taobao") || host.contains("tmall") || host.contains("tb.cn");
+        Toast.makeText(this,
+                isTaobao ? "没装淘宝 App" : "没装拼多多 App", Toast.LENGTH_SHORT).show();
     }
 
     private void handleShopBack() {
