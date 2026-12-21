@@ -45,6 +45,34 @@ async function searchTavily(query: string, limit: number, apiKey: string): Promi
     })).filter(item => item.title && item.url);
 }
 
+async function searchDuckDuckGoLite(query: string, limit: number): Promise<SearchItem[]> {
+    const res = await fetch(`https://lite.duckduckgo.com/lite/?q=${encodeURIComponent(query)}`, {
+        headers: {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0 Safari/537.36",
+            "Accept-Language": "zh-CN,zh;q=0.9",
+        },
+        signal: AbortSignal.timeout(15000),
+    });
+    if (!res.ok) return [];
+    const html = await res.text();
+    const re = /<a[^>]+href="([^"]+)"[^>]*class=['"]result-link['"][^>]*>([\s\S]*?)<\/a>[\s\S]*?<td[^>]*class=['"]result-snippet['"][^>]*>([\s\S]*?)<\/td>/gi;
+    const items: SearchItem[] = [];
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(html)) && items.length < limit) {
+        let href = decodeEntities(m[1]).trim();
+        const um = href.match(/[?&]uddg=([^&]+)/);
+        if (um) {
+            try { href = decodeURIComponent(um[1]); } catch { /* keep */ }
+        }
+        if (href.startsWith("//")) href = "https:" + href;
+        const title = stripHtml(m[2]);
+        const snippet = stripHtml(m[3]).slice(0, 240);
+        if (!title || !/^https?:\/\//i.test(href)) continue;
+        items.push({ title, url: href, snippet });
+    }
+    return items;
+}
+
 async function search360(query: string, limit: number): Promise<SearchItem[]> {
     const res = await fetch(`https://www.so.com/s?q=${encodeURIComponent(query)}`, {
         headers: {
@@ -85,18 +113,34 @@ export async function GET(req: NextRequest) {
 
     let items: SearchItem[] = [];
     let provider = "";
+    const tries: string[] = [];
     const tavilyKey = (process.env.TAVILY_API_KEY || "").trim();
     if (tavilyKey) {
         try {
             items = await searchTavily(query, limit, tavilyKey);
             provider = "Tavily";
-        } catch { /* fall through */ }
+            tries.push(`tavily:${items.length}`);
+        } catch (e) { tries.push(`tavily:err:${e instanceof Error ? e.message : "x"}`); }
+    }
+    if (items.length === 0) {
+        try {
+            items = await searchDuckDuckGoLite(query, limit);
+            if (items.length > 0) provider = "DuckDuckGo";
+            tries.push(`ddg:${items.length}`);
+        } catch (e) { tries.push(`ddg:err:${e instanceof Error ? e.message : "x"}`); }
     }
     if (items.length === 0) {
         try {
             items = await search360(query, limit);
-            provider = "360搜索";
-        } catch { /* ignore */ }
+            if (items.length > 0) provider = "360搜索";
+            tries.push(`360:${items.length}`);
+        } catch (e) { tries.push(`360:err:${e instanceof Error ? e.message : "x"}`); }
+    }
+
+    if (req.nextUrl.searchParams.get("debug") === "1") {
+        return new Response(`debug: ${tries.join(" | ")}`, {
+            headers: { "content-type": "text/plain; charset=utf-8" },
+        });
     }
 
     if (items.length === 0) {
