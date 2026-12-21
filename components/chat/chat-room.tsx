@@ -678,6 +678,7 @@ const ChatTextInputBar = memo(forwardRef<ChatTextInputHandle, {
     onSendSticker,
 }, ref) {
     const [inputText, setInputText] = useState("");
+    const [hasShopBridge, setHasShopBridge] = useState(false);
     const textareaRef = useRef<HTMLTextAreaElement | null>(null);
     // 刚从面板里发过东西的时间戳：这类聚焦是「点面板顺带飘过去」的，
     // 不能当成「用户想打字」，否则面板被连坐关掉、键盘还弹出来把面板顶飞。
@@ -707,6 +708,24 @@ const ChatTextInputBar = memo(forwardRef<ChatTextInputHandle, {
             ta.style.height = Math.min(ta.scrollHeight, 120) + "px";
             if (options?.focus !== false) ta.focus();
         });
+    }, []);
+
+    // 原生购物网页「发给角色」后会派发 float-shop-result，把提取到的商品清单塞进输入框
+    useEffect(() => {
+        setHasShopBridge(!!(window as any).AndroidShop);
+        const onShopResult = (ev: Event) => {
+            const text = ((ev as CustomEvent<{ text?: string }>).detail?.text || "").trim();
+            if (!text) return;
+            setInputText(prev => (prev.trim() ? prev.replace(/\s+$/, "") + "\n\n" + text : text));
+            requestAnimationFrame(() => {
+                const ta = textareaRef.current;
+                if (!ta) return;
+                ta.style.height = "auto";
+                ta.style.height = Math.min(ta.scrollHeight, 120) + "px";
+            });
+        };
+        window.addEventListener("float-shop-result", onShopResult);
+        return () => window.removeEventListener("float-shop-result", onShopResult);
     }, []);
 
     useImperativeHandle(ref, () => ({
@@ -764,6 +783,14 @@ const ChatTextInputBar = memo(forwardRef<ChatTextInputHandle, {
                 window.dispatchEvent(new CustomEvent("open-app", { detail: { appId: "extra_theatre", characterId } }));
             },
         }]),
+        ...(hasShopBridge ? [{
+            icon: <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--c-text)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z" /><line x1="3" y1="6" x2="21" y2="6" /><path d="M16 10a4 4 0 0 1-8 0" /></svg>,
+            label: "帮我挑",
+            onClick: () => {
+                onClosePanels();
+                try { (window as any).AndroidShop.open(); } catch { /* ignore */ }
+            },
+        }] : []),
         ...customPlusActions.map(action => ({
             icon: action.appIconDataUrl
                 ? <span className="chat-plus-custom-app-icon" style={{ backgroundImage: `url(${action.appIconDataUrl})` }} aria-hidden="true" />
@@ -1032,6 +1059,20 @@ const OfflineTextInputBar = memo(forwardRef<OfflineTextInputHandle, {
             if (options?.focus !== false) textareaRef.current?.focus();
         });
     }, [resizeTextarea]);
+
+    // 购物网页提取结果 → 线下模式输入框
+    useEffect(() => {
+        const onShopResult = (ev: Event) => {
+            const text = ((ev as CustomEvent<{ text?: string }>).detail?.text || "").trim();
+            if (!text) return;
+            const prev = inputTextRef.current;
+            const next = prev.trim() ? prev.replace(/\s+$/, "") + "\n\n" + text : text;
+            setTextAndResize(next);
+            requestAnimationFrame(() => textareaRef.current?.focus());
+        };
+        window.addEventListener("float-shop-result", onShopResult);
+        return () => window.removeEventListener("float-shop-result", onShopResult);
+    }, [setTextAndResize]);
 
     useImperativeHandle(ref, () => ({
         clear: () => {

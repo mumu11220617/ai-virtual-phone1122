@@ -2,9 +2,13 @@ package app.floatphone.apk;
 
 import android.Manifest;
 import android.annotation.SuppressLint;
-import android.content.ContentValues;
-import android.content.pm.PackageManager;
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.ContentValues;
+import android.content.Context;
+import android.content.pm.PackageManager;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.Color;
@@ -13,14 +17,19 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.provider.MediaStore;
+import android.text.TextUtils;
 import android.util.Base64;
+import android.util.TypedValue;
+import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
+import android.webkit.CookieManager;
 import android.webkit.GeolocationPermissions;
+import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -30,6 +39,9 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import android.widget.Toast;
 
 import java.io.ByteArrayInputStream;
 import java.io.File;
@@ -40,7 +52,9 @@ import java.io.OutputStream;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
+import org.json.JSONArray;
 import org.json.JSONObject;
+import org.json.JSONTokener;
 
 /**
  * float 的内嵌壳：页面全部来自 APK 里的 assets/www（不是远程网址）。
@@ -61,6 +75,14 @@ public class MainActivity extends Activity {
     private static final int REQ_FILE = 7001;
 
     private WebView web;
+    private FrameLayout root;
+    private LinearLayout shopRoot;
+    private WebView shopWeb;
+    private TextView shopTitle;
+    private boolean shopVisible = false;
+    private String shopPlatform = "pdd";
+    private static final String SHOP_PDD_HOME = "https://mobile.yangkeduo.com/";
+    private static final String SHOP_TAOBAO_HOME = "https://m.taobao.com/";
     private ValueCallback<Uri[]> fileCb;
     private int lastIme = -1;
     private HealthConnectBridge healthBridge;
@@ -81,7 +103,7 @@ public class MainActivity extends Activity {
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
         }
 
-        FrameLayout root = new FrameLayout(this);
+        root = new FrameLayout(this);
         root.setBackgroundColor(Color.BLACK);
         root.setLayoutParams(new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -110,6 +132,13 @@ public class MainActivity extends Activity {
                     if (lp instanceof FrameLayout.LayoutParams) {
                         ((FrameLayout.LayoutParams) lp).bottomMargin = ime;
                         web.setLayoutParams(lp);
+                    }
+                    if (shopRoot != null) {
+                        ViewGroup.LayoutParams slp = shopRoot.getLayoutParams();
+                        if (slp instanceof FrameLayout.LayoutParams) {
+                            ((FrameLayout.LayoutParams) slp).bottomMargin = ime;
+                            shopRoot.setLayoutParams(slp);
+                        }
                     }
                     if (ime == 0) {
                         // 键盘收起后系统栏可能又冒回来，重新沉浸一次
@@ -228,6 +257,7 @@ public class MainActivity extends Activity {
         } catch (Throwable ignored) { }
         web.addJavascriptInterface(new HealthJs(), "AndroidHealth");
         web.addJavascriptInterface(new SaveJs(), "AndroidSaver");
+        web.addJavascriptInterface(new ShopJs(), "AndroidShop");
         web.loadUrl(START_URL);
     }
 
@@ -283,6 +313,10 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
+        if (shopVisible) {
+            handleShopBack();
+            return;
+        }
         if (web != null && web.canGoBack()) {
             web.goBack();
         } else {
@@ -291,12 +325,325 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onPause() {
+        try {
+            CookieManager.getInstance().flush();
+        } catch (Throwable ignored) { }
+        super.onPause();
+    }
+
+    @Override
     protected void onDestroy() {
+        try {
+            CookieManager.getInstance().flush();
+        } catch (Throwable ignored) { }
+        if (shopWeb != null) {
+            shopWeb.destroy();
+            shopWeb = null;
+        }
         if (web != null) {
             web.destroy();
             web = null;
         }
         super.onDestroy();
+    }
+
+    // ── 购物网页（可登录 WebView，提取页面文字/链接送进聊天） ─────────────
+
+    private int dp(int v) {
+        return (int) (v * getResources().getDisplayMetrics().density + 0.5f);
+    }
+
+    private class ShopJs {
+        @JavascriptInterface
+        public boolean isAvailable() {
+            return true;
+        }
+
+        @JavascriptInterface
+        public void open() {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    showShopChooser();
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void openUrl(final String url) {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    if (url != null && (url.startsWith("http://") || url.startsWith("https://"))) {
+                        openShopUrl(url);
+                    } else {
+                        showShopChooser();
+                    }
+                }
+            });
+        }
+    }
+
+    private void showShopChooser() {
+        if (shopRoot == null) ensureShop();
+        new AlertDialog.Builder(this)
+                .setTitle("打开购物网页（登录一次后会自动记住）")
+                .setItems(new String[]{"拼多多", "淘宝"}, (dialog, which) -> {
+                    openShopUrl(which == 0 ? SHOP_PDD_HOME : SHOP_TAOBAO_HOME);
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
+    private void ensureShop() {
+        if (shopRoot != null) return;
+
+        LinearLayout overlay = new LinearLayout(this);
+        overlay.setOrientation(LinearLayout.VERTICAL);
+        overlay.setBackgroundColor(Color.WHITE);
+        overlay.setLayoutParams(new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        overlay.setVisibility(View.GONE);
+
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setBackgroundColor(Color.rgb(248, 248, 248));
+        bar.setPadding(dp(4), dp(16), dp(4), dp(4));
+
+        TextView back = new TextView(this);
+        back.setText("‹");
+        back.setTextSize(TypedValue.COMPLEX_UNIT_SP, 28);
+        back.setTextColor(Color.rgb(30, 30, 30));
+        back.setGravity(Gravity.CENTER);
+        back.setOnClickListener(v -> handleShopBack());
+        bar.addView(back, new LinearLayout.LayoutParams(dp(44), dp(40)));
+
+        shopTitle = new TextView(this);
+        shopTitle.setText("购物网页");
+        shopTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        shopTitle.setTextColor(Color.rgb(30, 30, 30));
+        shopTitle.setSingleLine(true);
+        shopTitle.setEllipsize(TextUtils.TruncateAt.END);
+        bar.addView(shopTitle, new LinearLayout.LayoutParams(0, dp(40), 1f));
+
+        TextView switchBtn = shopBarButton("换");
+        switchBtn.setOnClickListener(v -> toggleShopPlatform());
+        bar.addView(switchBtn, new LinearLayout.LayoutParams(dp(40), dp(40)));
+
+        TextView extractBtn = shopBarButton("发给角色");
+        extractBtn.setOnClickListener(v -> extractShopPage());
+        bar.addView(extractBtn, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)));
+
+        overlay.addView(bar, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        shopWeb = new WebView(this);
+        shopWeb.setBackgroundColor(Color.WHITE);
+        WebSettings ss = shopWeb.getSettings();
+        ss.setJavaScriptEnabled(true);
+        ss.setDomStorageEnabled(true);
+        ss.setDatabaseEnabled(true);
+        ss.setAllowFileAccess(false);
+        ss.setJavaScriptCanOpenWindowsAutomatically(true);
+        ss.setSupportMultipleWindows(false);
+        ss.setLoadWithOverviewMode(true);
+        ss.setUseWideViewPort(true);
+        ss.setSupportZoom(false);
+        ss.setTextZoom(100);
+        ss.setMediaPlaybackRequiresUserGesture(false);
+        ss.setCacheMode(WebSettings.LOAD_DEFAULT);
+        // 去掉 WebView 的 "; wv" 标记，按普通手机 Chrome 访问（很多站会拦 WebView UA）
+        ss.setUserAgentString("Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Mobile Safari/537.36");
+        ss.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
+
+        CookieManager cm = CookieManager.getInstance();
+        cm.setAcceptCookie(true);
+        cm.setAcceptThirdPartyCookies(shopWeb, true);
+
+        shopWeb.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                Uri uri = request.getUrl();
+                if (uri == null) return false;
+                String scheme = uri.getScheme();
+                if ("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme)) {
+                    return false; // 所有网页跳转都留在小浏览器里（包括登录/搜索）
+                }
+                // 拼多多/淘宝的 pinduoduo:// taobao:// 等：拦住，别把用户弹去 App
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        Toast.makeText(MainActivity.this,
+                                "已拦住跳转 App，留在网页里", Toast.LENGTH_SHORT).show();
+                    }
+                });
+                return true;
+            }
+
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                if (shopTitle != null) {
+                    String t = view.getTitle();
+                    if (t == null || t.trim().isEmpty()) t = url;
+                    shopTitle.setText(t);
+                }
+            }
+        });
+
+        shopWeb.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public void onPermissionRequest(final PermissionRequest request) {
+                request.grant(request.getResources());
+            }
+        });
+
+        overlay.addView(shopWeb, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        root.addView(overlay);
+        shopRoot = overlay;
+    }
+
+    private TextView shopBarButton(String label) {
+        TextView tv = new TextView(this);
+        tv.setText(label);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        tv.setTextColor(Color.rgb(0, 102, 204));
+        tv.setGravity(Gravity.CENTER);
+        tv.setPadding(dp(6), 0, dp(6), 0);
+        return tv;
+    }
+
+    private void openShopUrl(String url) {
+        if (shopRoot == null) ensureShop();
+        shopPlatform = url.contains("taobao") || url.contains("tmall") ? "taobao" : "pdd";
+        shopRoot.setVisibility(View.VISIBLE);
+        shopVisible = true;
+        if (shopWeb != null) {
+            if (url.equals(shopWeb.getUrl())) {
+                // 已经在同一页，保留登录/滚动状态
+            } else {
+                shopWeb.loadUrl(url);
+            }
+        }
+    }
+
+    private void toggleShopPlatform() {
+        if (shopWeb == null) return;
+        if ("taobao".equals(shopPlatform)) {
+            shopPlatform = "pdd";
+            shopWeb.loadUrl(SHOP_PDD_HOME);
+        } else {
+            shopPlatform = "taobao";
+            shopWeb.loadUrl(SHOP_TAOBAO_HOME);
+        }
+    }
+
+    private void handleShopBack() {
+        if (shopWeb != null && shopWeb.canGoBack()) {
+            shopWeb.goBack();
+        } else {
+            hideShop();
+        }
+    }
+
+    private void hideShop() {
+        if (shopRoot != null) shopRoot.setVisibility(View.GONE);
+        shopVisible = false;
+        if (shopWeb != null) shopWeb.clearFocus();
+    }
+
+    private static final String SHOP_EXTRACT_JS =
+            "(function(){try{" +
+            "var cl=function(s){return (s||'').replace(/\\s+/g,' ').trim();};" +
+            "var out={url:location.href||'',title:document.title||'',text:'',items:[]};" +
+            "out.text=cl(document.body?document.body.innerText:'').slice(0,6000);" +
+            "var seen={},arr=[];" +
+            "var as=document.querySelectorAll('a[href]');" +
+            "for(var i=0;i<as.length;i++){var a=as[i],h=a.href||'';" +
+            "if(!/(goods|item|detail|taobao|tmall|yangkeduo|pinduoduo)/i.test(h))continue;" +
+            "var t=cl(a.innerText);if(!t){var im=a.querySelector('img');if(im)t=cl(im.getAttribute('alt')||'');}" +
+            "if(t.length>240)t=t.slice(0,240);if(!t||t.length<4)continue;" +
+            "var k=h.split('#')[0];if(seen[k])continue;seen[k]=1;" +
+            "if(arr.length<25)arr.push({title:t,href:h});}" +
+            "var html=document.documentElement?document.documentElement.innerHTML:'';" +
+            "var re=/goods_id[^0-9]{0,6}(\\d{6,})/g,m;" +
+            "while((m=re.exec(html))&&arr.length<40){var u='https://mobile.yangkeduo.com/goods.html?goods_id='+m[1];if(!seen[u]){seen[u]=1;arr.push({title:'(商品 '+m[1]+')',href:u});}}" +
+            "var re2=/item\\.htm\\?id=(\\d+)/g;" +
+            "while((m=re2.exec(html))&&arr.length<55){var u2='https://item.taobao.com/item.htm?id='+m[1];if(!seen[u2]){seen[u2]=1;arr.push({title:'(商品 '+m[1]+')',href:u2});}}" +
+            "out.items=arr;return JSON.stringify(out);" +
+            "}catch(e){return JSON.stringify({error:String(e)});}})()";
+
+    private void extractShopPage() {
+        if (shopWeb == null || !shopVisible) return;
+        shopWeb.evaluateJavascript(SHOP_EXTRACT_JS, new ValueCallback<String>() {
+            @Override
+            public void onReceiveValue(String value) {
+                try {
+                    if (value == null || "null".equals(value)) {
+                        Toast.makeText(MainActivity.this, "没读到页面内容", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    Object decoded = new JSONTokener(value).nextValue();
+                    if (!(decoded instanceof String)) {
+                        Toast.makeText(MainActivity.this, "页面内容格式不对", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    JSONObject obj = new JSONObject((String) decoded);
+                    if (obj.has("error")) {
+                        Toast.makeText(MainActivity.this,
+                                "读取失败：" + obj.optString("error"), Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    String title = obj.optString("title", "");
+                    String url = obj.optString("url", "");
+                    StringBuilder sb = new StringBuilder();
+                    sb.append("【购物页面摘取】\n");
+                    sb.append("平台：").append("taobao".equals(shopPlatform) ? "淘宝" : "拼多多").append("\n");
+                    if (!title.isEmpty()) sb.append("标题：").append(title).append("\n");
+                    if (!url.isEmpty()) sb.append("网址：").append(url).append("\n");
+                    JSONArray items = obj.optJSONArray("items");
+                    if (items != null && items.length() > 0) {
+                        sb.append("候选链接：\n");
+                        for (int i = 0; i < items.length(); i++) {
+                            JSONObject it = items.optJSONObject(i);
+                            if (it == null) continue;
+                            sb.append("- ").append(it.optString("title", "")).append(" | ")
+                                    .append(it.optString("href", "")).append("\n");
+                        }
+                    }
+                    String text = obj.optString("text", "");
+                    if (!text.isEmpty()) {
+                        sb.append("页面文字：\n").append(text);
+                    }
+                    String payload = sb.toString();
+                    if (payload.length() > 8000) payload = payload.substring(0, 8000) + "\n…（已截断）";
+                    deliverShopResult(payload);
+                } catch (Throwable t) {
+                    Toast.makeText(MainActivity.this,
+                            "读取失败：" + t.getMessage(), Toast.LENGTH_SHORT).show();
+                }
+            }
+        });
+    }
+
+    private void deliverShopResult(String payload) {
+        try {
+            ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+            if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("float购物页面", payload));
+        } catch (Throwable ignored) { }
+        hideShop();
+        if (web != null) {
+            String js = "(function(){try{window.dispatchEvent(new CustomEvent('float-shop-result',{detail:{text:"
+                    + JSONObject.quote(payload)
+                    + "}}));}catch(e){}})();";
+            web.evaluateJavascript(js, null);
+        }
+        Toast.makeText(this, "已送进聊天输入框，回去加上想买的要求就能发", Toast.LENGTH_LONG).show();
     }
 
     // ── assets/www 的服务逻辑 ──────────────────────────────────────
