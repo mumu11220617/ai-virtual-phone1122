@@ -73,6 +73,32 @@ async function searchDuckDuckGoLite(query: string, limit: number): Promise<Searc
     return items;
 }
 
+async function searchDuckDuckGoViaJina(query: string, limit: number): Promise<SearchItem[]> {
+    const res = await fetch(`https://r.jina.ai/http://lite.duckduckgo.com/lite/?q=${encodeURIComponent(query)}`, {
+        headers: { "User-Agent": "Mozilla/5.0" },
+        signal: AbortSignal.timeout(25000),
+    });
+    if (!res.ok) return [];
+    const md = await res.text();
+    const body = md.split("Markdown Content:").pop() || md;
+    const re = /(?:^|\n)\d+\.\[([^\]]+)\]\(([^)]+)\)\n([\s\S]*?)(?=\n\d+\.\[|$)/g;
+    const items: SearchItem[] = [];
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(body)) && items.length < limit) {
+        let href = m[2].trim();
+        const um = href.match(/[?&]uddg=([^&]+)/);
+        if (um) {
+            try { href = decodeURIComponent(um[1]); } catch { /* keep */ }
+        }
+        const restLines = m[3].split("\n").map(line => line.trim()).filter(Boolean);
+        const snippet = restLines.slice(0, 1).join(" ").slice(0, 240);
+        const title = decodeEntities(m[1]).trim();
+        if (!title || !/^https?:\/\//i.test(href)) continue;
+        items.push({ title, url: href, snippet });
+    }
+    return items;
+}
+
 async function searchBingRss(query: string, limit: number): Promise<SearchItem[]> {
     const res = await fetch(`https://www.bing.com/search?format=rss&q=${encodeURIComponent(query)}`, {
         headers: {
@@ -151,6 +177,13 @@ export async function GET(req: NextRequest) {
             if (items.length > 0) provider = "DuckDuckGo";
             tries.push(`ddg:${items.length}`);
         } catch (e) { tries.push(`ddg:err:${e instanceof Error ? e.message : "x"}`); }
+    }
+    if (items.length === 0) {
+        try {
+            items = await searchDuckDuckGoViaJina(query, limit);
+            if (items.length > 0) provider = "DuckDuckGo";
+            tries.push(`ddgJina:${items.length}`);
+        } catch (e) { tries.push(`ddgJina:err:${e instanceof Error ? e.message : "x"}`); }
     }
     if (items.length === 0) {
         try {
