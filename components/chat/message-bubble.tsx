@@ -26,7 +26,7 @@ import remarkNoStrike from "@/lib/remark-no-strike";
 import { createPortal } from "react-dom";
 import { Blocks, Maximize2, ReceiptText } from "lucide-react";
 import { retryChatGeneratedImage } from "@/lib/generated-image-retry";
-import { hasCharacterReferenceImage } from "@/lib/image-generation-service";
+import { hasCharacterReferenceImage, hasUserReferenceImage, descriptionMentionsUser } from "@/lib/image-generation-service";
 import { GeneratedImageErrorDialog } from "./generated-image-error-dialog";
 import { ScanPayCard } from "@/components/chat/scan-pay-card";
 import { payWithWalletBalance } from "@/lib/wallet-storage";
@@ -1206,6 +1206,9 @@ function GeneratedImagePromptDialog({
     useReferenceImage,
     onUseReferenceImageChange,
     hasReferenceImage,
+    useUserReferenceImage,
+    onUseUserReferenceImageChange,
+    hasUserReferenceImage: hasUserRef,
 }: {
     value: string;
     onChange: (value: string) => void;
@@ -1216,6 +1219,9 @@ function GeneratedImagePromptDialog({
     useReferenceImage: boolean;
     onUseReferenceImageChange: (useRef: boolean) => void;
     hasReferenceImage: boolean;
+    useUserReferenceImage: boolean;
+    onUseUserReferenceImageChange: (useRef: boolean) => void;
+    hasUserReferenceImage: boolean;
 }) {
     return (
         <div
@@ -1255,6 +1261,22 @@ function GeneratedImagePromptDialog({
                         </label>
                     ) : (
                         <div className="chat-generated-image-prompt-empty-hint">该角色未配置参考图</div>
+                    )}
+                    {hasUserRef && (
+                        <label className="chat-generated-image-prompt-check">
+                            <input
+                                type="checkbox"
+                                checked={useUserReferenceImage}
+                                disabled={busy}
+                                onChange={e => onUseUserReferenceImageChange(e.target.checked)}
+                            />
+                            <span>使用用户参考图（用户出镜）</span>
+                        </label>
+                    )}
+                    {hasReferenceImage && hasUserRef && (
+                        <div className="chat-generated-image-prompt-empty-hint">
+                            两张都勾时按第 1 张角色、第 2 张用户发送，各自对应自己的脸。
+                        </div>
                     )}
                     {error && <div className="chat-generated-image-retry-error">{error}</div>}
                 </div>
@@ -1301,6 +1323,8 @@ function ImageBubble({
 
     const [hasRef, setHasRef] = useState(() => hasCharacterReferenceImage(characterId));
     const [useReferenceDraft, setUseReferenceDraft] = useState(d?.useReferenceImage === true);
+    const [hasUserRef, setHasUserRef] = useState(() => hasUserReferenceImage());
+    const [useUserReferenceDraft, setUseUserReferenceDraft] = useState(false);
 
     useEffect(() => {
         if (!isMediaStoreRef(rawUrl)) {
@@ -1318,12 +1342,19 @@ function ImageBubble({
 
     const openPromptEditor = useCallback(() => {
         const latestHasRef = hasCharacterReferenceImage(characterId);
+        const latestHasUserRef = hasUserReferenceImage();
+        const label = d?.label?.trim() || "";
+        const storedUserRef = d?.useUserReferenceImage;
         setHasRef(latestHasRef);
-        setPromptDraft(d?.label?.trim() || "");
+        setHasUserRef(latestHasUserRef);
+        setPromptDraft(label);
         setUseReferenceDraft(latestHasRef && d?.useReferenceImage === true);
+        setUseUserReferenceDraft(latestHasUserRef && (storedUserRef !== undefined
+            ? storedUserRef
+            : descriptionMentionsUser(label, characterId)));
         setRetryError("");
         setShowPromptEditor(true);
-    }, [characterId, d?.label, d?.useReferenceImage]);
+    }, [characterId, d?.label, d?.useReferenceImage, d?.useUserReferenceImage]);
 
     const handleRetry = useCallback(() => {
         const nextDescription = promptDraft.trim();
@@ -1332,10 +1363,17 @@ function ImageBubble({
             return;
         }
         const latestHasRef = hasCharacterReferenceImage(characterId);
+        const latestHasUserRef = hasUserReferenceImage();
         setShowPromptEditor(false);
         setRegenerating(true);
         setRetryError("");
-        retryChatGeneratedImage(msg, characterId, nextDescription, latestHasRef ? useReferenceDraft : undefined)
+        retryChatGeneratedImage(
+            msg,
+            characterId,
+            nextDescription,
+            latestHasRef ? useReferenceDraft : undefined,
+            latestHasUserRef ? useUserReferenceDraft : undefined,
+        )
             .then(async (updated) => {
                 if (updated?.mediaUrl) {
                     try {
@@ -1354,7 +1392,7 @@ function ImageBubble({
             .finally(() => {
                 setRegenerating(false);
             });
-    }, [characterId, msg, onUpdate, promptDraft, useReferenceDraft]);
+    }, [characterId, msg, onUpdate, promptDraft, useReferenceDraft, useUserReferenceDraft]);
 
     // 预览层与提示词对话框：图片正常/失败占位两种形态共用（操作按钮统一收在点开后的预览层里）
     const previewAndDialog = (
@@ -1376,6 +1414,9 @@ function ImageBubble({
                     useReferenceImage={useReferenceDraft}
                     onUseReferenceImageChange={setUseReferenceDraft}
                     hasReferenceImage={hasRef}
+                    useUserReferenceImage={useUserReferenceDraft}
+                    onUseUserReferenceImageChange={setUseUserReferenceDraft}
+                    hasUserReferenceImage={hasUserRef}
                     onConfirm={handleRetry}
                     onCancel={() => setShowPromptEditor(false)}
                     busy={regenerating}
@@ -1985,15 +2026,24 @@ function MediaFileBubble({
 
     const [hasRef, setHasRef] = useState(() => hasCharacterReferenceImage(characterId));
     const [imageUseReferenceDraft, setImageUseReferenceDraft] = useState(msg.mediaData?.useReferenceImage === true);
+    const [hasUserRef, setHasUserRef] = useState(() => hasUserReferenceImage());
+    const [imageUseUserReferenceDraft, setImageUseUserReferenceDraft] = useState(false);
 
     const openImagePromptEditor = useCallback(() => {
         const latestHasRef = hasCharacterReferenceImage(characterId);
+        const latestHasUserRef = hasUserReferenceImage();
+        const label = msg.mediaData?.label?.trim() || "";
+        const storedUserRef = msg.mediaData?.useUserReferenceImage;
         setHasRef(latestHasRef);
-        setImagePromptDraft(msg.mediaData?.label?.trim() || "");
+        setHasUserRef(latestHasUserRef);
+        setImagePromptDraft(label);
         setImageUseReferenceDraft(latestHasRef && msg.mediaData?.useReferenceImage === true);
+        setImageUseUserReferenceDraft(latestHasUserRef && (storedUserRef !== undefined
+            ? storedUserRef
+            : descriptionMentionsUser(label, characterId)));
         setImageRetryError("");
         setShowImagePromptEditor(true);
-    }, [characterId, msg.mediaData?.label, msg.mediaData?.useReferenceImage]);
+    }, [characterId, msg.mediaData?.label, msg.mediaData?.useReferenceImage, msg.mediaData?.useUserReferenceImage]);
 
     const handleRegenerateImage = useCallback(() => {
         const nextDescription = imagePromptDraft.trim();
@@ -2002,10 +2052,17 @@ function MediaFileBubble({
             return;
         }
         const latestHasRef = hasCharacterReferenceImage(characterId);
+        const latestHasUserRef = hasUserReferenceImage();
         setShowImagePromptEditor(false);
         setImageRegenerating(true);
         setImageRetryError("");
-        retryChatGeneratedImage(msg, characterId, nextDescription, latestHasRef ? imageUseReferenceDraft : undefined)
+        retryChatGeneratedImage(
+            msg,
+            characterId,
+            nextDescription,
+            latestHasRef ? imageUseReferenceDraft : undefined,
+            latestHasUserRef ? imageUseUserReferenceDraft : undefined,
+        )
             .then(async (updated) => {
                 if (updated?.mediaUrl) {
                     try {
@@ -2024,7 +2081,7 @@ function MediaFileBubble({
             .finally(() => {
                 setImageRegenerating(false);
             });
-    }, [characterId, imagePromptDraft, imageUseReferenceDraft, msg, onUpdate]);
+    }, [characterId, imagePromptDraft, imageUseReferenceDraft, imageUseUserReferenceDraft, msg, onUpdate]);
 
     const handleSeek = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
         e.stopPropagation();
@@ -2145,6 +2202,9 @@ function MediaFileBubble({
                         useReferenceImage={imageUseReferenceDraft}
                         onUseReferenceImageChange={setImageUseReferenceDraft}
                         hasReferenceImage={hasRef}
+                        useUserReferenceImage={imageUseUserReferenceDraft}
+                        onUseUserReferenceImageChange={setImageUseUserReferenceDraft}
+                        hasUserReferenceImage={hasUserRef}
                         onConfirm={handleRegenerateImage}
                         onCancel={() => setShowImagePromptEditor(false)}
                         busy={imageRegenerating}

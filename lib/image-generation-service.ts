@@ -140,7 +140,7 @@ function buildReferenceImageNote(hasCharacterReference: boolean): string {
 }
 
 /** 描述里出现“双人/合照/我们在/用户名字”等，才自动带上用户参考图，避免角色单人图被影响 */
-function descriptionMentionsUser(description: string, characterId?: string): boolean {
+export function descriptionMentionsUser(description: string, characterId?: string): boolean {
   const text = description || "";
   try {
     const user = resolveUserIdentity(characterId, "chat");
@@ -754,6 +754,7 @@ export async function generateImageFromConfiguredApi(params: {
   description: string;
   characterId?: string;
   useReferenceImage?: boolean;
+  useUserReferenceImage?: boolean;
   userReferenceImageDataUrl?: string;
   settings?: ImageGenerationSettings;
   signal?: AbortSignal;
@@ -816,7 +817,10 @@ export async function generateImageFromConfiguredApi(params: {
     : null;
   throwIfAborted(params.signal);
   let rawUserReference = params.userReferenceImageDataUrl?.trim() || "";
-  if (!rawUserReference && settings.userReferenceImage?.assetId && descriptionMentionsUser(description, params.characterId)) {
+  const shouldUseUserReference = params.useUserReferenceImage !== undefined
+    ? params.useUserReferenceImage
+    : descriptionMentionsUser(description, params.characterId);
+  if (!rawUserReference && shouldUseUserReference && settings.userReferenceImage?.assetId) {
     try {
       rawUserReference = (await getChatImageFromIndexedDB(settings.userReferenceImage.assetId)) || "";
     } catch { /* ignore */ }
@@ -858,6 +862,11 @@ export function generatedImageFilename(description: string, mimeType = "image/pn
     .replace(/[^\u4e00-\u9fa5A-Za-z0-9_-]+/g, "")
     .slice(0, 28) || "generated-image";
   return `${safe}.${imageExtension(mimeType)}`;
+}
+
+export function hasUserReferenceImage(): boolean {
+  const settings = loadImageGenerationSettings();
+  return Boolean(settings.userReferenceImage?.assetId);
 }
 
 export function hasCharacterReferenceImage(characterId?: string): boolean {
