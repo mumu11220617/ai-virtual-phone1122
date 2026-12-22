@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Archive, ArrowLeft, BookOpen, Check, Loader2, Palette, Pencil, Plus, Search, Square, Star, Trash2, X } from "lucide-react";
+import { Archive, ArrowLeft, BookOpen, Check, Loader2, Maximize2, Minimize2, Palette, Pencil, Plus, Search, Square, Star, Trash2, X } from "lucide-react";
 
 import { Avatar } from "@/components/ui/primitives";
 import { loadCharacters } from "@/lib/character-storage";
@@ -171,6 +171,8 @@ export function ExtraTheatreApp({ onClose, initialCharacterId }: ExtraAppProps) 
 
   // 写正文
   const [requirement, setRequirement] = useState("");
+  // 输入框「放大」成整屏写（写长要求用）
+  const [composerExpanded, setComposerExpanded] = useState(false);
   // 已经点出去、正在生成的这条「要求」：先显示在正文里（灰框），让人一眼看到指令发出去了
   const [pendingRequirement, setPendingRequirement] = useState("");
   const [generating, setGenerating] = useState(false);
@@ -1478,6 +1480,16 @@ export function ExtraTheatreApp({ onClose, initialCharacterId }: ExtraAppProps) 
                 重新生成本节
               </button>
             ) : null}
+            <button
+              type="button"
+              className="extra-script-use-btn extra-expand-btn"
+              aria-label="放大输入框"
+              title="放大输入框"
+              onClick={() => setComposerExpanded(true)}
+            >
+              <Maximize2 size={13} />
+              放大
+            </button>
           </div>
         </div>
         {generating ? (
@@ -1490,6 +1502,38 @@ export function ExtraTheatreApp({ onClose, initialCharacterId }: ExtraAppProps) 
           </button>
         )}
       </div>
+
+      {/* 输入框放大：整屏写长要求 */}
+      {composerExpanded ? (
+        <div className="extra-expand-overlay">
+          <div className="extra-expand-panel">
+            <div className="extra-expand-head">
+              <span>{chapters.length === 0 ? "这一节想怎么写？" : "续写要求"}</span>
+              <button
+                type="button"
+                className="extra-icon-btn"
+                onClick={() => setComposerExpanded(false)}
+                aria-label="收起输入框"
+              >
+                <Minimize2 size={16} />
+              </button>
+            </div>
+            <textarea
+              className="extra-textarea extra-expand-textarea"
+              value={requirement}
+              placeholder={chapters.length === 0 ? "这一节想怎么写？" : "续写要求（可不填，直接接着写）"}
+              onChange={(event) => setRequirement(event.target.value)}
+              autoFocus
+            />
+            <div className="extra-expand-foot">
+              <span className="extra-hint-text">{requirement.trim().length} 字</span>
+              <button type="button" className="extra-primary-btn extra-expand-done" onClick={() => setComposerExpanded(false)}>
+                完成
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       {/* 美化主题 */}
       {themeOpen ? (
