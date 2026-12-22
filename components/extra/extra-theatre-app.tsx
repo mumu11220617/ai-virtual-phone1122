@@ -171,6 +171,8 @@ export function ExtraTheatreApp({ onClose, initialCharacterId }: ExtraAppProps) 
 
   // 写正文
   const [requirement, setRequirement] = useState("");
+  // 已经点出去、正在生成的这条「要求」：先显示在正文里（灰框），让人一眼看到指令发出去了
+  const [pendingRequirement, setPendingRequirement] = useState("");
   const [generating, setGenerating] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -342,6 +344,15 @@ export function ExtraTheatreApp({ onClose, initialCharacterId }: ExtraAppProps) 
     }
     setError("");
     setGenerating(true);
+    if (req) {
+      // 指令立刻「发出去」：输入框清空，正文里先出灰框，等正文写完再换成正式那一节
+      setPendingRequirement(req);
+      setRequirement("");
+      requestAnimationFrame(() => {
+        const node = scrollRef.current;
+        if (node) node.scrollTop = node.scrollHeight;
+      });
+    }
     const controller = new AbortController();
     abortRef.current = controller;
     try {
@@ -354,6 +365,7 @@ export function ExtraTheatreApp({ onClose, initialCharacterId }: ExtraAppProps) 
         }
       }
       const addedChapter = addExtraChapter(activeWork.id, { requirement: req, content: result.content, model: result.model });
+      setPendingRequirement("");
       setRequirement("");
       setVersion((v) => v + 1);
       if (addedChapter.index % 10 === 0) {
@@ -366,9 +378,12 @@ export function ExtraTheatreApp({ onClose, initialCharacterId }: ExtraAppProps) 
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       if (!/abort/i.test(message)) setError(message || "生成失败，请重试。");
+      // 没写成就把刚才那条指令放回输入框，别让她白打一遍
+      if (req) setRequirement((cur) => (cur.trim() ? cur : req));
     } finally {
       abortRef.current = null;
       setGenerating(false);
+      setPendingRequirement("");
     }
   };
 
@@ -391,22 +406,27 @@ export function ExtraTheatreApp({ onClose, initialCharacterId }: ExtraAppProps) 
     if (!activeWork || generating) return;
     const last = chapters.find((chapter) => chapter.id === chapterId);
     if (!last) return;
+    // 她在输入框里新写的指令也算数：有就用新的，没有再沿用这一节原来的要求
+    const typed = requirement.trim();
+    const usedRequirement = typed || last.requirement || "";
     setError("");
     setGenerating(true);
     const controller = new AbortController();
     abortRef.current = controller;
-    // 重新生成：先把这一节旧正文清掉（她要求旧内容不该还留着）
-    updateExtraChapter(last.id, { content: "" });
+    // 重新生成：先把这一节旧正文清掉（她要求旧内容不该还留着），要求框立刻换成这次用的那条 → 一眼看得出发出去了
+    updateExtraChapter(last.id, { content: "", requirement: usedRequirement });
+    if (typed) setRequirement("");
     setVersion((v) => v + 1);
     try {
       const before = chapters.filter((chapter) => chapter.id !== last.id);
-      const result = await generateExtraChapter(activeWork, before, last.requirement || "", { signal: controller.signal });
+      const result = await generateExtraChapter(activeWork, before, usedRequirement, { signal: controller.signal });
       if (!result.content.trim()) throw new Error("模型没有返回内容，请重试。");
       updateExtraChapter(last.id, { content: result.content, model: result.model });
       setVersion((v) => v + 1);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       if (!/abort/i.test(message)) setError(message || "生成失败，请重试。");
+      if (typed) setRequirement((cur) => (cur.trim() ? cur : typed));
     } finally {
       abortRef.current = null;
       setGenerating(false);
@@ -1418,6 +1438,12 @@ export function ExtraTheatreApp({ onClose, initialCharacterId }: ExtraAppProps) 
             )}
           </div>
         ))}
+
+        {generating && pendingRequirement ? (
+          <div className="extra-chapter extra-chapter-pending">
+            <div className="extra-chapter-req">要求：{pendingRequirement}</div>
+          </div>
+        ) : null}
 
         {generating ? (
           <div className="extra-generating">

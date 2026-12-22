@@ -61,11 +61,18 @@
 
 .extra-body {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
   padding: 14px 16px 30px;
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+/* 列表里的卡片/章节不许被 flex 压扁（压扁了字就被裁掉，而且整屏放得下就不会滚） */
+.extra-body > * {
+  flex-shrink: 0;
 }
 
 .extra-empty {
@@ -304,6 +311,10 @@
   border-radius: 14px;
   padding: 12px 14px;
   border: 1px solid var(--c-card-border, #e3e1dd);
+}
+.extra-chapter-pending {
+  border-style: dashed;
+  opacity: 0.85;
 }
 .extra-chapter-head {
   display: flex;
@@ -632,6 +643,10 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
+  min-height: 0;
+}
+.extra-sheet-body > * {
+  flex-shrink: 0;
 }
 .extra-wb-list {
   gap: 6px;
