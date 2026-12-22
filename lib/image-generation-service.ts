@@ -1,9 +1,9 @@
-import type { ImageGenerationSettings, NovelAiPreset } from "./settings-types";
-import { loadImageGenerationSettings, DEFAULT_NOVELAI_PRESET, resolveUserIdentity } from "./settings-storage";
+import type { AiHordeSettings, ImageGenerationSettings, NovelAiPreset } from "./settings-types";
+import { loadImageGenerationSettings, DEFAULT_NOVELAI_PRESET, DEFAULT_IMAGE_GENERATION_SETTINGS, resolveUserIdentity } from "./settings-storage";
 import JSZip from "jszip";
 import { getChatImageFromIndexedDB } from "./chat-asset-storage";
 import { storeMediaBlob } from "./media-cache-storage";
-import { throwIfAborted } from "./abort-utils";
+import { abortableDelay, throwIfAborted } from "./abort-utils";
 import {
   NOVELAI_COMMON_MODELS,
   getNovelAiResolution,
@@ -750,6 +750,105 @@ export async function fetchNovelAiModels(apiKey: string): Promise<string[]> {
   }
 }
 
+// ── AI Horde（免费众包生图，允许 18+；匿名 key 0000000000 也能排队）────────
+
+const AI_HORDE_API_BASE = "https://aihorde.net/api/v2";
+const AI_HORDE_CLIENT_AGENT = "float-phone:1.0:github.com/mumu11220617";
+const AI_HORDE_POLL_TIMEOUT_MS = 15 * 60 * 1000;
+
+async function generateAiHordeImage(params: {
+  horde: AiHordeSettings;
+  prompt: string;
+  referenceImageDataUrl?: string | null;
+  signal?: AbortSignal;
+}): Promise<ImageGenerationApiResponse> {
+  const { horde, prompt, referenceImageDataUrl, signal } = params;
+  throwIfAborted(signal);
+  const headers: Record<string, string> = {
+    apikey: horde.apiKey?.trim() || "0000000000",
+    "Client-Agent": AI_HORDE_CLIENT_AGENT,
+    "Content-Type": "application/json",
+  };
+
+  const genParams: Record<string, unknown> = {
+    sampler_name: horde.sampler || "k_euler",
+    cfg_scale: horde.cfgScale,
+    steps: horde.steps,
+    width: horde.width,
+    height: horde.height,
+    karras: true,
+    n: 1,
+  };
+
+  const body: Record<string, unknown> = {
+    prompt,
+    negative_prompt: "lowres, bad anatomy, bad hands, text, error, missing fingers, extra digit, fewer digits, cropped, worst quality, low quality, jpeg artifacts, signature, watermark, username, blurry",
+    models: [horde.model],
+    params: genParams,
+    nsfw: true,
+    censor_nsfw: false,
+    trusted_workers: false,
+    slow_workers: true,
+    r2: true,
+    shared: false,
+    replacement_filter: false,
+  };
+
+  // 有参考图就走 img2img（AI Horde 只收 1 张 source_image）——构图会顺着参考图
+  const refB64 = referenceImageDataUrl?.startsWith("data:")
+    ? referenceImageDataUrl.slice(referenceImageDataUrl.indexOf(",") + 1)
+    : "";
+  if (refB64) {
+    body.source_image = refB64;
+    genParams.denoising_strength = horde.denoiseStrength ?? 0.65;
+  }
+
+  const submitRes = await fetch(`${AI_HORDE_API_BASE}/generate/async`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify(body),
+    signal,
+  });
+  const submitText = await submitRes.text().catch(() => "");
+  if (!submitRes.ok) {
+    throw new Error(`AI Horde 提交失败 (${submitRes.status}): ${submitText.slice(0, 300)}`);
+  }
+  let submitted: { id?: string; message?: string } = {};
+  try { submitted = JSON.parse(submitText); } catch { /* ignore */ }
+  const jobId = submitted.id;
+  if (!jobId) throw new Error(submitted.message || "AI Horde 没有返回任务 id");
+
+  const deadline = Date.now() + AI_HORDE_POLL_TIMEOUT_MS;
+  while (Date.now() < deadline) {
+    await abortableDelay(4000, signal);
+    throwIfAborted(signal);
+    const statusRes = await fetch(`${AI_HORDE_API_BASE}/generate/status/${jobId}`, { headers, signal });
+    if (!statusRes.ok) {
+      const txt = await statusRes.text().catch(() => "");
+      if (statusRes.status === 404) throw new Error("AI Horde 任务丢了，请再试一次。");
+      throw new Error(`AI Horde 查询失败 (${statusRes.status}): ${txt.slice(0, 200)}`);
+    }
+    const status = await statusRes.json() as {
+      finished?: number;
+      processing?: number;
+      waiting?: number;
+      faulted?: boolean;
+      generations?: Array<{ img?: string; seed?: string }>;
+    };
+    const img = status.generations?.find((item) => item?.img)?.img;
+    if (img) {
+      const imgRes = await fetch(img, { signal });
+      if (!imgRes.ok) throw new Error(`AI Horde 图片下载失败 (${imgRes.status})`);
+      const blob = await imgRes.blob();
+      const dataUrl = await blobToDataUrl(blob);
+      const cleaned = cleanBase64(dataUrl);
+      return { b64: cleaned.b64, mimeType: cleaned.mimeType || blob.type || "image/webp" };
+    }
+    if (status.faulted) throw new Error("AI Horde 生成失败（faulted），请再试一次。");
+  }
+  throw new Error("AI Horde 排队超时（15 分钟还没排到），稍后再试或换个模型。");
+}
+
 export async function generateImageFromConfiguredApi(params: {
   description: string;
   characterId?: string;
@@ -797,6 +896,41 @@ export async function generateImageFromConfiguredApi(params: {
       mimeType,
       prompt: fullPrompt,
       usedReferenceImage: false,
+      revisedPrompt: data.revisedPrompt,
+    };
+  }
+
+  // AI Horde 模式（免费众包，支持 18+）
+  if (settings.provider === "aihorde") {
+    const horde = settings.aihorde ?? DEFAULT_IMAGE_GENERATION_SETTINGS.aihorde!;
+    const reference = params.characterId ? settings.characterReferences[params.characterId] : undefined;
+    let referenceImageDataUrl: string | null = null;
+    if (params.useReferenceImage && reference?.assetId) {
+      const raw = await getChatImageFromIndexedDB(reference.assetId);
+      throwIfAborted(params.signal);
+      if (raw) referenceImageDataUrl = await normalizeReferenceImageForEdit(raw);
+    }
+    throwIfAborted(params.signal);
+
+    const data = await generateAiHordeImage({
+      horde,
+      prompt: description,
+      referenceImageDataUrl,
+      signal: params.signal,
+    });
+    throwIfAborted(params.signal);
+    const mimeType = data.mimeType || "image/png";
+    const blob = base64ToBlob(data.b64, mimeType);
+    throwIfAborted(params.signal);
+    const mediaRef = await storeMediaBlob(blob, mimeType, "image");
+    throwIfAborted(params.signal);
+    return {
+      mediaRef,
+      dataUrl: `data:${mimeType};base64,${data.b64}`,
+      blob,
+      mimeType,
+      prompt: description,
+      usedReferenceImage: Boolean(referenceImageDataUrl),
       revisedPrompt: data.revisedPrompt,
     };
   }

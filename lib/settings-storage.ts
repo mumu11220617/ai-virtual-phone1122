@@ -698,6 +698,16 @@ export const DEFAULT_IMAGE_GENERATION_SETTINGS: ImageGenerationSettings = {
         activePresetId: DEFAULT_NOVELAI_PRESET.id,
         presets: [DEFAULT_NOVELAI_PRESET],
     },
+    aihorde: {
+        apiKey: "",
+        model: "WAI-NSFW-illustrious-SDXL",
+        width: 832,
+        height: 1216,
+        steps: 25,
+        cfgScale: 6.5,
+        sampler: "k_euler",
+        denoiseStrength: 0.65,
+    },
     characterReferences: {},
     imageHosting: {
         provider: "none",
@@ -754,7 +764,7 @@ function normalizeImageGenerationSettings(settings: Partial<ImageGenerationSetti
             updatedAt: typeof rawUserRef.updatedAt === "number" ? rawUserRef.updatedAt : Date.now(),
         }
         : undefined;
-    const provider = settings?.provider === "novelai" ? "novelai" : "openai";
+    const provider = settings?.provider === "novelai" ? "novelai" : settings?.provider === "aihorde" ? "aihorde" : "openai";
     const requestMode = settings?.requestMode === "server" || settings?.requestMode === "direct"
         ? settings.requestMode
         : DEFAULT_IMAGE_GENERATION_SETTINGS.requestMode;
@@ -804,6 +814,25 @@ function normalizeImageGenerationSettings(settings: Partial<ImageGenerationSetti
         presets: naiPresets,
     };
 
+    const hordeDefaults = DEFAULT_IMAGE_GENERATION_SETTINGS.aihorde!;
+    const rawHorde = settings?.aihorde;
+    const hordeClamp = (value: unknown, min: number, max: number, fallback: number) =>
+        typeof value === "number" && Number.isFinite(value) ? Math.min(max, Math.max(min, Math.round(value))) : fallback;
+    const aihorde: import("./settings-types").AiHordeSettings = {
+        apiKey: typeof rawHorde?.apiKey === "string" ? rawHorde.apiKey : hordeDefaults.apiKey,
+        model: typeof rawHorde?.model === "string" && rawHorde.model.trim() ? rawHorde.model.trim() : hordeDefaults.model,
+        width: hordeClamp(rawHorde?.width, 256, 1536, hordeDefaults.width),
+        height: hordeClamp(rawHorde?.height, 256, 1536, hordeDefaults.height),
+        steps: hordeClamp(rawHorde?.steps, 4, 60, hordeDefaults.steps),
+        cfgScale: typeof rawHorde?.cfgScale === "number" && Number.isFinite(rawHorde.cfgScale)
+            ? Math.min(20, Math.max(1, rawHorde.cfgScale))
+            : hordeDefaults.cfgScale,
+        sampler: typeof rawHorde?.sampler === "string" && rawHorde.sampler.trim() ? rawHorde.sampler.trim() : hordeDefaults.sampler,
+        denoiseStrength: typeof rawHorde?.denoiseStrength === "number" && Number.isFinite(rawHorde.denoiseStrength)
+            ? Math.min(0.95, Math.max(0.15, rawHorde.denoiseStrength))
+            : hordeDefaults.denoiseStrength,
+    };
+
     return {
         ...DEFAULT_IMAGE_GENERATION_SETTINGS,
         ...(settings || {}),
@@ -818,6 +847,7 @@ function normalizeImageGenerationSettings(settings: Partial<ImageGenerationSetti
         openaiPresets,
         activeOpenAiPresetId,
         novelai,
+        aihorde,
         characterReferences: refs,
         userReferenceImage,
         imageHosting: {

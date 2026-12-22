@@ -196,6 +196,11 @@ export function ImageGenerationSettings() {
         };
     }, [settings.novelai]);
 
+    const hordeSettings = useMemo(
+        () => settings.aihorde ?? DEFAULT_IMAGE_GENERATION_SETTINGS.aihorde!,
+        [settings.aihorde],
+    );
+
     const updateNovelAi = useCallback((patch: Partial<import("@/lib/settings-types").NovelAiSettings>) => {
         persist({
             ...settings,
@@ -207,6 +212,16 @@ export function ImageGenerationSettings() {
             },
         });
     }, [naiSettings, persist, settings]);
+
+    const updateAiHorde = useCallback((patch: Partial<import("@/lib/settings-types").AiHordeSettings>) => {
+        persist({
+            ...settings,
+            aihorde: {
+                ...(settings.aihorde ?? DEFAULT_IMAGE_GENERATION_SETTINGS.aihorde!),
+                ...patch,
+            },
+        });
+    }, [persist, settings]);
 
     const updateActivePreset = useCallback((patch: Partial<NovelAiPreset>) => {
         const nextPresets = naiSettings.presets.map(p => {
@@ -303,7 +318,7 @@ export function ImageGenerationSettings() {
         setIsTesting(true);
         try {
             const result = await generateImageFromConfiguredApi({
-                description: settings.provider === "novelai"
+                description: settings.provider === "novelai" || settings.provider === "aihorde"
                     ? "1girl, solo, upper body, white coffee cup on the wooden table, soft window light"
                     : "一张放在桌面上的白色咖啡杯，柔和自然光，真实照片风格",
                 settings: { ...settings, enabled: true },
@@ -381,11 +396,12 @@ export function ImageGenerationSettings() {
                     <Select
                         value={settings.provider || "openai"}
                         onChange={(event) => updateSettings({
-                            provider: event.target.value as "openai" | "novelai",
+                            provider: event.target.value as ImageGenerationSettingsType["provider"],
                         })}
                     >
                         <option value="openai">OpenAI 兼容 (通用模型 / DALL-E / Flux / SD 中转等)</option>
                         <option value="novelai">NovelAI 原生接口 (官方 API)</option>
+                        <option value="aihorde">AI Horde（免费众包 · 支持 18+）</option>
                     </Select>
                 </div>
 
@@ -632,6 +648,100 @@ export function ImageGenerationSettings() {
                                 />
                                 <span className="text-xs font-medium">启用 SMEA</span>
                             </label>
+                        </div>
+                    </>
+                ) : settings.provider === "aihorde" ? (
+                    /* --- AI Horde 配置面板 --- */
+                    <>
+                        <div className="flex flex-col gap-1">
+                            <label className="menu-desc ml-1">AI Horde API Key（可留空）</label>
+                            <Input
+                                type="password"
+                                value={hordeSettings.apiKey}
+                                onChange={(event) => updateAiHorde({ apiKey: event.target.value })}
+                                placeholder="留空 = 匿名排队（0000000000）"
+                            />
+                            <span className="menu-desc ml-1">
+                                免费众包算力。匿名也能用，只是排队慢；在 aihorde.net 注册免费账号、Account 里拿 key 可优先排队。
+                            </span>
+                        </div>
+
+                        <div className="flex flex-col gap-1">
+                            <label className="menu-desc ml-1">模型名</label>
+                            <Input
+                                type="text"
+                                value={hordeSettings.model}
+                                onChange={(event) => updateAiHorde({ model: event.target.value })}
+                                placeholder="WAI-NSFW-illustrious-SDXL"
+                            />
+                            <span className="menu-desc ml-1 opacity-70">
+                                常用：WAI-NSFW-illustrious-SDXL（二次元 18+）、Pony Diffusion XL、CyberRealistic Pony（写实）、AlbedoBase XL (SDXL)。要精确名字可去 ai Horde 的 Models 页查。
+                            </span>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2">
+                            <div className="flex flex-col gap-1">
+                                <label className="menu-desc ml-1">宽</label>
+                                <Input
+                                    type="number"
+                                    value={hordeSettings.width}
+                                    onChange={(event) => updateAiHorde({ width: Number(event.target.value) || 832 })}
+                                />
+                            </div>
+                            <div className="flex flex-col gap-1">
+                                <label className="menu-desc ml-1">高</label>
+                                <Input
+                                    type="number"
+                                    value={hordeSettings.height}
+                                    onChange={(event) => updateAiHorde({ height: Number(event.target.value) || 1216 })}
+                                />
+                            </div>
+                        </div>
+
+                        <div className="grid grid-cols-3 gap-2">
+                            <div className="flex flex-col gap-1">
+                                <label className="menu-desc ml-1">步数</label>
+                                <Input
+                                    type="number"
+                                    value={hordeSettings.steps}
+                                    onChange={(event) => updateAiHorde({ steps: Number(event.target.value) || 25 })}
+                                />
+                            </div>
+                            <div className="flex flex-col gap-1">
+                                <label className="menu-desc ml-1">CFG</label>
+                                <Input
+                                    type="number"
+                                    step="0.5"
+                                    value={hordeSettings.cfgScale}
+                                    onChange={(event) => updateAiHorde({ cfgScale: Number(event.target.value) || 6.5 })}
+                                />
+                            </div>
+                            <div className="flex flex-col gap-1">
+                                <label className="menu-desc ml-1">采样器</label>
+                                <Select
+                                    value={hordeSettings.sampler}
+                                    onChange={(event) => updateAiHorde({ sampler: event.target.value })}
+                                >
+                                    <option value="k_euler">k_euler</option>
+                                    <option value="k_euler_ancestral">k_euler_ancestral</option>
+                                    <option value="k_dpmpp_2m">k_dpmpp_2m</option>
+                                    <option value="k_dpmpp_2s_ancestral">k_dpmpp_2s_ancestral</option>
+                                    <option value="k_dpmpp_sde">k_dpmpp_sde</option>
+                                </Select>
+                            </div>
+                        </div>
+
+                        <div className="flex flex-col gap-1">
+                            <label className="menu-desc ml-1">参考图去噪强度（img2img）</label>
+                            <Input
+                                type="number"
+                                step="0.05"
+                                value={hordeSettings.denoiseStrength ?? 0.65}
+                                onChange={(event) => updateAiHorde({ denoiseStrength: Number(event.target.value) || 0.65 })}
+                            />
+                            <span className="menu-desc ml-1 opacity-70">
+                                有角色参考图时会走 AI Horde 的 img2img（只传 1 张）：数值越小越像参考图，越大越自由，常用 0.5~0.75。
+                            </span>
                         </div>
                     </>
                 ) : (
@@ -891,6 +1001,14 @@ export function ImageGenerationSettings() {
                     <Alert variant="info">
                         <Info size={16} className="mt-[2px] shrink-0" />
                         <span className="leading-[1.5]">NovelAI 当前仅使用文字提示词生成图片，不会读取角色参考图。已有参考图会保留，切回 OpenAI 兼容引擎后仍可继续使用。</span>
+                    </Alert>
+                </div>
+            ) : settings.provider === "aihorde" ? (
+                <div className="flex flex-col gap-2">
+                    <p className="settings-menu-section-title">References</p>
+                    <Alert variant="info">
+                        <Info size={16} className="mt-[2px] shrink-0" />
+                        <span className="leading-[1.5]">AI Horde 这一版只用 1 张参考图（角色参考图，作 img2img 底图）；「用户参考图（双人两张）」暂不发送。下面照常给角色上传参考图就行。</span>
                     </Alert>
                 </div>
             ) : (

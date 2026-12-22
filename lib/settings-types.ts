@@ -177,7 +177,22 @@ export type VoiceApiConfig = {
 };
 
 // --- Image Generation ---
-export type ImageGenerationProvider = "openai" | "novelai";
+export type ImageGenerationProvider = "openai" | "novelai" | "aihorde";
+
+/** AI Horde（免费众包生图，允许 18+；匿名 key 0000000000 也能用） */
+export type AiHordeSettings = {
+    /** API key；留空或 0000000000 = 匿名排队（更慢） */
+    apiKey: string;
+    /** AI Horde 模型名，如 WAI-NSFW-illustrious-SDXL / Pony Diffusion XL / CyberRealistic Pony */
+    model: string;
+    width: number;
+    height: number;
+    steps: number;
+    cfgScale: number;
+    sampler: string;
+    /** 带参考图（img2img）时的去噪强度 0.2~0.9 */
+    denoiseStrength?: number;
+};
 
 export type ImageGenerationRequestMode = "server" | "direct";
 
@@ -241,6 +256,8 @@ export type ImageGenerationSettings = {
     activeOpenAiPresetId?: string;
     // NovelAI 模式配置
     novelai?: NovelAiSettings;
+    // AI Horde 模式配置（免费众包，支持 18+）
+    aihorde?: AiHordeSettings;
     characterReferences: Record<string, {
         assetId: string;
         updatedAt: number;
