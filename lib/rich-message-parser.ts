@@ -28,9 +28,16 @@ import {
  * 只清「纯英文的括注」和 <#数字#> 停顿，中文括注（笑）之类不动。
  */
 export function stripVoiceAnnotationTags(text: string): string {
+    // 以前的写法是把括注直接删掉 → 留下的空格 TTS 不认（它不按空格停顿），
+    // 整句会被一口气念完、没有断句。现在删掉括注的位置改成一个逗号，
+    // 等于给它留一个停顿；紧挨着已有标点的会合并（不会出现「，，」）。
     return text
-        .replace(/<#\s*[\d.]+\s*#>/g, "")
-        .replace(/[（(]\s*[A-Za-z][A-Za-z\s,'’\-]*\s*[)）]/g, "")
+        .replace(/<#\s*[\d.]+\s*#>/g, "，")
+        .replace(/[（(]\s*[A-Za-z][A-Za-z\s,'’\-]*\s*[)）]/g, "，")
+        .replace(/\s*，\s*/g, "，")
+        .replace(/，{2,}/g, "，")
+        .replace(/^，+/, "")
+        .replace(/，+$/, "")
         .replace(/\s{2,}/g, " ")
         .trim();
 }

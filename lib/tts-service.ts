@@ -33,17 +33,40 @@ export async function synthesizeSpeech(
 ): Promise<Blob | null> {
     if (!text.trim()) return null;
 
+    const spoken = prepareTextForTts(text);
     const provider = voiceConfig.provider;
 
     if (provider === "Minimax") {
-        return synthesizeMinimax(text, voiceConfig, options?.emotion);
+        return synthesizeMinimax(spoken, voiceConfig, options?.emotion);
     }
 
     if (provider === "OpenAI") {
-        return synthesizeOpenAI(text, voiceConfig);
+        return synthesizeOpenAI(spoken, voiceConfig);
     }
 
     return null;
+}
+
+/**
+ * 送给 TTS 之前的兜底整理：TTS 不按空格停顿，遇到「只用空格分词、没有标点」的句子
+ * 会一口气念完（用户反馈：语音条变成不会断句）。
+ * 这里把「汉字/韩文 + 空格 + 汉字/韩文」之间的空格补成逗号（英文句子里的空格不动），
+ * 换行也补成逗号，让该停的地方能停一下。
+ */
+export function prepareTextForTts(text: string): string {
+    return text
+        .replace(/\r\n?/g, "\n")
+        // 汉字/韩文之间用空格代替标点（或清理标注后留下的空格）→ 补成逗号，让 TTS 停一下。
+        // 韩文单词之间的空格是韩语本身的正字法，保持原样不拆。
+        .replace(/([\u3400-\u9fff\uac00-\ud7af])[ \t]+([\u3400-\u9fff\uac00-\ud7af])/g, (match, left: string, right: string) => {
+            if (/[\uac00-\ud7af]/.test(left) && /[\uac00-\ud7af]/.test(right)) return match;
+            return `${left}，${right}`;
+        })
+        .replace(/\n+/g, "，")
+        .replace(/，{2,}/g, "，")
+        .replace(/^，+/, "")
+        .replace(/，+$/, "")
+        .trim();
 }
 
 // A stalled TTS request (TCP connected but no response — cold start, rate-limit
@@ -104,6 +127,11 @@ async function synthesizeMinimax(text: string, config: VoiceApiConfig, emotion?:
         voiceSetting.emotion = normalizedEmotion;
     }
 
+    // 没手动指定「朗读语言」时：文本里混了韩文就交给自动识别，
+    // 免得用默认中文发音去念谚文（用户反馈：韩语听着很生硬）
+    const languageBoost = config.languageBoost?.trim()
+        || (/[\uac00-\ud7af]/.test(text) ? "auto" : "");
+
     const response = await fetchWithTimeout(`${baseUrl}/t2a_v2`, {
         method: "POST",
         headers: {
@@ -114,7 +142,7 @@ async function synthesizeMinimax(text: string, config: VoiceApiConfig, emotion?:
             model: config.model || "speech-01-turbo",
             text,
             stream: false,
-            ...(config.languageBoost ? { language_boost: config.languageBoost } : {}),
+            ...(languageBoost ? { language_boost: languageBoost } : {}),
             voice_setting: voiceSetting,
             // 44100/256k 是 Minimax 支持的最高档;之前 32000/128k 会把 hd 模型
             // 的输出压闷(用户反馈"声音糊"),各模型均支持该档位。
