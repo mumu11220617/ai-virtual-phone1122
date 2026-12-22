@@ -2052,6 +2052,25 @@ export async function buildChatPromptMessages(
             _debugMeta: { marker: "image_ref_guide" },
         });
     }
+    // 正文守护：模型偶尔把自己的「写前计划 / 复述提示词规则」当成正文发出来（如「Vol 2: … 回复必须维持…」），
+    // 提醒它这些只放在思考里，正文只写角色的话和动作。（user 看不到这条 system 消息）
+    if (!session.isGroup) {
+        const metaPlanGuide = [
+            "【正文写法提醒】",
+            "你的思考 / 推理过程（包括“这一轮怎么回”、节奏安排、要避开哪些重复字眼之类的计划）只放在思考里，不要写进可见的聊天正文。",
+            "正文只写角色真正说出口的话、做的动作和该有的叙事内容：",
+            "- 不要复述设定或提示词里的规则（比如“回复必须…”“不允许出现…”这种自我提醒）；",
+            "- 不要用“Vol X / 第X段 / 计划 / Reply plan”之类标题开头的规划段落；",
+            "- 不要用旁白点评自己这条回复好不好。",
+        ].join("\n");
+        const firstNonSystemMeta = llmMessages.findIndex(message => message.role !== "system");
+        const insertAtMeta = firstNonSystemMeta < 0 ? llmMessages.length : firstNonSystemMeta;
+        llmMessages.splice(insertAtMeta, 0, {
+            role: "system",
+            content: metaPlanGuide,
+            _debugMeta: { marker: "meta_plan_guide" },
+        });
+    }
     // 囍临门婚庆公司：仅私聊注入婚姻档案/指令提示（user 看不到这条 system 消息）
     if (!session.isGroup && resolvedAppId === "chat") {
         const lastUserMessage = [...promptHistory].reverse().find(
