@@ -907,3 +907,21 @@
   padding: 10px 26px;
   border-radius: 999px;
 }
+
+/* 正文区右下角悬浮：回到开头 / 跳到最后 */
+.extra-scroll-fab {
+  position: absolute;
+  right: 14px;
+  bottom: calc(98px + env(safe-area-inset-bottom, 0px));
+  z-index: 6;
+  border: 1px solid var(--c-card-border, #e3e1dd);
+  background: var(--c-header-bg, #fff);
+  color: var(--c-text-title, #2c3440);
+  border-radius: 999px;
+  padding: 7px 14px;
+  font-size: calc(12px * var(--app-text-scale, 1));
+  font-weight: 600;
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.12);
+  opacity: 0.92;
+  cursor: pointer;
+}

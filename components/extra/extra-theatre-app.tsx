@@ -175,6 +175,8 @@ export function ExtraTheatreApp({ onClose, initialCharacterId }: ExtraAppProps) 
   const [composerExpanded, setComposerExpanded] = useState(false);
   // 已经点出去、正在生成的这条「要求」：先显示在正文里（灰框），让人一眼看到指令发出去了
   const [pendingRequirement, setPendingRequirement] = useState("");
+  // 正文区是不是已经在最底部（决定右下角悬浮按钮是「↑ 从头看」还是「↓ 最新」）
+  const [bodyAtBottom, setBodyAtBottom] = useState(true);
   const [generating, setGenerating] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -247,6 +249,21 @@ export function ExtraTheatreApp({ onClose, initialCharacterId }: ExtraAppProps) 
   useEffect(() => {
     return () => { abortRef.current?.abort(); };
   }, []);
+
+  // 点进一篇番外：只有一节 → 从头看；多节 → 直接跳到最新那一节（省得从头翻）
+  useEffect(() => {
+    if (view !== "write" || !activeWorkId) return;
+    const raf = requestAnimationFrame(() => {
+      const node = scrollRef.current;
+      if (!node) return;
+      const chs = loadExtraChapters(activeWorkId);
+      const toBottom = chs.length > 1;
+      node.scrollTop = toBottom ? node.scrollHeight : 0;
+      setBodyAtBottom(toBottom);
+    });
+    return () => cancelAnimationFrame(raf);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view, activeWorkId]);
 
   const characterName = useCallback(
     (id: string) => characters.find((item) => item.id === id)?.name || "角色",
@@ -1373,7 +1390,15 @@ export function ExtraTheatreApp({ onClose, initialCharacterId }: ExtraAppProps) 
           </button>
         </div>
       )}
-      <div className="extra-body" ref={scrollRef}>
+      <div
+        className="extra-body"
+        ref={scrollRef}
+        onScroll={(event) => {
+          const node = event.currentTarget;
+          const atBottom = node.scrollHeight - node.scrollTop - node.clientHeight < 80;
+          setBodyAtBottom((prev) => (prev === atBottom ? prev : atBottom));
+        }}
+      >
         <div className="extra-meta-card">
           <div className="extra-meta-title">
             {characterName(activeWork.characterId)} · {activeTier.label}
@@ -1456,6 +1481,21 @@ export function ExtraTheatreApp({ onClose, initialCharacterId }: ExtraAppProps) 
 
         {error ? <div className="extra-error">{error}</div> : null}
       </div>
+
+      {chapters.length > 0 ? (
+        <button
+          type="button"
+          className="extra-scroll-fab"
+          aria-label={bodyAtBottom ? "回到开头" : "跳到最后"}
+          onClick={() => {
+            const node = scrollRef.current;
+            if (!node) return;
+            node.scrollTo({ top: bodyAtBottom ? 0 : node.scrollHeight, behavior: "smooth" });
+          }}
+        >
+          {bodyAtBottom ? "↑ 从头看" : "↓ 最新"}
+        </button>
+      ) : null}
 
       <div className="extra-composer">
         <div className="extra-composer-main">
