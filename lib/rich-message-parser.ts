@@ -618,8 +618,8 @@ function parseSegment(segment: string, parts: ParsedMessagePart[]) {
 // 这不是角色要说的话，而是它对「这轮怎么回」的计划。只检查回复最前面、且命中的特征够多才删，
 // 避免误伤正常的聊天内容。
 const META_PLAN_RULES: Array<{ re: RegExp; weight: number }> = [
-    { re: /^\s*vol\.?\s*\d+/i, weight: 2 },
-    { re: /^\s*(?:第\s*[0-9一二三四五六七八九十]+\s*[卷节幕]|episode\.?\s*\d+)/i, weight: 2 },
+    { re: /(?:^|[^\w])vol\.?\s*\d+/i, weight: 2 },
+    { re: /(?:^|[^\w])(?:第\s*[0-9一二三四五六七八九十]+\s*[卷节幕]|episode\.?\s*\d+)/i, weight: 2 },
     { re: /(?:以|从)[^。\n]{0,16}(?:的)?视角/, weight: 2 },
     { re: /(?:以|从)[^。\n]{0,14}(?:的)?角度[^。\n]{0,16}(?:回应|回复|来写|写作)/, weight: 2 },
     { re: /(?:最后|结尾)[^。\n]{0,16}(?:遵循|按照|按)[^。\n]{0,20}(?:格式|聊天体|设定|要求)/, weight: 2 },
@@ -627,6 +627,10 @@ const META_PLAN_RULES: Array<{ re: RegExp; weight: number }> = [
     { re: /(?:回复|回应)[^。\n]{0,10}(?:必须|应该|要)[^。\n]{0,10}(?:维持|保持|遵循|简洁|克制)/, weight: 1 },
     { re: /(?:先|首先)[^。\n]{0,24}(?:再|然后)[^。\n]{0,24}最后[^。\n]{0,24}(?:回复|收束|收尾|完成)/, weight: 1 },
     { re: /(?:输出)?(?:标签格式|聊天体|回复格式)/, weight: 1 },
+    // 2026-12-23 追加：没写 Vol 也可能是计划段（例：以顾时夜…的状态切入，先…再…，保持微信短句风格及格式要求）
+    { re: /保持[^。\n]{0,14}(?:风格|格式)[^。\n]{0,8}要求/, weight: 1 },
+    { re: /(?:状态|心情|性格)[^。\n]{0,4}切入/, weight: 1 },
+    { re: /用户(?:发来|发了|说|问|发的是|的截图)/, weight: 1 },
 ];
 export function isMetaPlanSegment(segment: string): boolean {
     const plain = segment.replace(/\s+/g, " ").trim();
