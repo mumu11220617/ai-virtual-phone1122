@@ -332,16 +332,31 @@ function stripVisionPromptImageData(msg: ChatMessage): ChatMessage {
 
 export function applyVisionImagePromptLimit(history: ChatMessage[], limitValue: unknown): ChatMessage[] {
     const limit = normalizeVisionImagePromptLimit(limitValue);
-    let remaining = limit;
+    // 怎么数：从最新往回数「图片批次」——用户一次连发的多张图（中间没有别的消息）算同一批，
+    // 一批只占 1 个名额。这样默认 limit=1 时，连发的 3 张图都会进视觉上下文（以前只留最后一张，
+    // 角色会说“前两张看不到”）。隔了一轮再发的是新的一批，照旧受限。
+    let groupsLeft = limit;
+    let groupKept = false;
+    let prevWasImage = false;
 
     for (let index = history.length - 1; index >= 0; index -= 1) {
         const msg = history[index];
-        if (!isVisionPromptImageMessage(msg) || !hasVisionPromptImageData(msg)) continue;
-        if (remaining > 0) {
-            remaining -= 1;
+        if (!isVisionPromptImageMessage(msg) || !hasVisionPromptImageData(msg)) {
+            prevWasImage = false;
             continue;
         }
-        history[index] = stripVisionPromptImageData(msg);
+        if (!prevWasImage) {
+            if (groupsLeft > 0) {
+                groupsLeft -= 1;
+                groupKept = true;
+            } else {
+                groupKept = false;
+            }
+        }
+        if (!groupKept) {
+            history[index] = stripVisionPromptImageData(msg);
+        }
+        prevWasImage = true;
     }
 
     return history;

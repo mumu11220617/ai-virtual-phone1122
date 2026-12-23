@@ -631,6 +631,13 @@ const META_PLAN_RULES: Array<{ re: RegExp; weight: number }> = [
     { re: /保持[^。\n]{0,14}(?:风格|格式)[^。\n]{0,8}要求/, weight: 1 },
     { re: /(?:状态|心情|性格)[^。\n]{0,4}切入/, weight: 1 },
     { re: /用户(?:发来|发了|说|问|发的是|的截图)/, weight: 1 },
+    // 2026-12-23 追加：模型偶尔会换成英文写计划
+    // 例：As Gu Shiye, respond naturally in WeChat style to Murong's … while strictly following the required chat output format.
+    { re: /\bas\s+[A-Z][A-Za-z'\-]{1,20}\b[,，]?\s*(?:respond|reply|answer|write|continue)\b/i, weight: 2 },
+    { re: /\bfollow(?:ing)?\s+the\s+(?:required|given|specified|expected)\s+(?:chat\s+)?(?:output\s+)?format\b/i, weight: 2 },
+    { re: /\b(?:required|specified|expected)\s+(?:chat\s+)?(?:output\s+)?format\b/i, weight: 1 },
+    { re: /\b(?:chat|wechat)\s+(?:output\s+)?format\b/i, weight: 1 },
+    { re: /\brespond\s+(?:naturally|in\s+(?:a\s+)?(?:wechat|chat)\s+style)\b/i, weight: 1 },
 ];
 export function isMetaPlanSegment(segment: string): boolean {
     const plain = segment.replace(/\s+/g, " ").trim();
