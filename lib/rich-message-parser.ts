@@ -611,6 +611,35 @@ function parseSegment(segment: string, parts: ParsedMessagePart[]) {
     parts.push({ content: segment });
 }
 
+// ── 开头「回复计划 / 元叙述」段过滤 ─────────────────────
+// 模型偶尔把自己的写前计划当成正文发出来，例如：
+//   「Vol 2: 日之抉择——克制、代价与当下的回应\n既然她喊停，……回复必须维持微信聊天的简短……」
+//   「Vol 1 以顾时夜的视角回应慕容关于萨莉亚菜品价格的询问，先给出……最后遵循聊天体与输出标签格式完成回复。」
+// 这不是角色要说的话，而是它对「这轮怎么回」的计划。只检查回复最前面、且命中的特征够多才删，
+// 避免误伤正常的聊天内容。
+const META_PLAN_RULES: Array<{ re: RegExp; weight: number }> = [
+    { re: /^\s*vol\.?\s*\d+/i, weight: 2 },
+    { re: /^\s*(?:第\s*[0-9一二三四五六七八九十]+\s*[卷节幕]|episode\.?\s*\d+)/i, weight: 2 },
+    { re: /(?:以|从)[^。\n]{0,16}(?:的)?视角/, weight: 2 },
+    { re: /(?:以|从)[^。\n]{0,14}(?:的)?角度[^。\n]{0,16}(?:回应|回复|来写|写作)/, weight: 2 },
+    { re: /(?:最后|结尾)[^。\n]{0,16}(?:遵循|按照|按)[^。\n]{0,20}(?:格式|聊天体|设定|要求)/, weight: 2 },
+    { re: /(?:本轮|这一轮|这次|此轮)[^。\n]{0,6}(?:回复|回应)[^。\n]{0,6}(?:要点|计划|思路|策略|目标)/, weight: 2 },
+    { re: /(?:回复|回应)[^。\n]{0,10}(?:必须|应该|要)[^。\n]{0,10}(?:维持|保持|遵循|简洁|克制)/, weight: 1 },
+    { re: /(?:先|首先)[^。\n]{0,24}(?:再|然后)[^。\n]{0,24}最后[^。\n]{0,24}(?:回复|收束|收尾|完成)/, weight: 1 },
+    { re: /(?:输出)?(?:标签格式|聊天体|回复格式)/, weight: 1 },
+];
+export function isMetaPlanSegment(segment: string): boolean {
+    const plain = segment.replace(/\s+/g, " ").trim();
+    if (!plain) return false;
+    // 太长的不像「一行计划」，放过（避免误伤正文）
+    if (plain.length > 900) return false;
+    let score = 0;
+    for (const rule of META_PLAN_RULES) {
+        if (rule.re.test(plain)) score += rule.weight;
+    }
+    return score >= 2;
+}
+
 // ── Main parser ──────────────────────────────────────────
 
 export function parseAIResponse(rawText: string, previousState: StateValue[]): ParsedAIResponse {
@@ -668,6 +697,11 @@ export function parseAIResponse(rawText: string, previousState: StateValue[]): P
 
     // 3. Split by double newlines (placeholders still in place)
     const segments = stickerMerged.split(/\n\n+/).map(s => s.trim()).filter(Boolean);
+
+    // 2.7 砍掉开头连续的「回复计划 / 元叙述」段（模型把写前计划当正文发出来）
+    while (segments.length > 0 && isMetaPlanSegment(segments[0])) {
+        segments.shift();
+    }
 
     // 4. Parse each segment
     const parts: ParsedMessagePart[] = [];
