@@ -47,6 +47,10 @@
   .uic{width:40px;height:40px;border-radius:12px;display:flex;align-items:center;justify-content:center;font-size:22px;background:var(--uc);color:#fff}
   .ut{font-size:15.5px;font-weight:800}
   .us{font-size:12px;color:var(--sub);margin-top:2px}
+  .unit.locked{opacity:.55}
+  .bub.dim::before{background:#cfd4da;box-shadow:0 4px 0 #b7bcc2}
+  .ubadge{font-size:11px;font-weight:800;color:#fff;background:var(--g);border-radius:999px;padding:4px 10px}
+  .ulock{font-size:10.5px;color:var(--sub);background:var(--soft);border-radius:999px;padding:4px 9px}
   .lessons{display:flex;flex-wrap:wrap;gap:10px;padding:12px 14px 16px}
   .bub{position:relative;width:60px;padding-top:8px;border:0;background:none;display:flex;flex-direction:column;align-items:center;gap:4px}
   .bub::before{content:attr(data-n);width:46px;height:46px;border-radius:50%;background:var(--g);
@@ -268,6 +272,75 @@
             ["괜히", "gwaenhi", "白白地／无谓地", "괜히 걱정했어요.", "白担心了。"],
             ["화이팅", "hwaiting", "加油", "시험 화이팅!", "考试加油！"]
           ]}
+        ]},
+        { t: "交通出行", ic: "🚇", c: "#58cc02", lessons: [
+          { t: "交通工具", items: [
+            ["지하철", "jihacheol", "地铁", "지하철로 회사에 가요.", "坐地铁去公司。"],
+            ["버스", "beoseu", "公交车", "버스가 곧 와요.", "公交马上来。"],
+            ["택시", "taeksi", "出租车", "택시를 불러 주세요.", "请帮我叫辆出租车。"],
+            ["기차", "gicha", "火车", "기차를 타고 부산에 갔어요.", "坐火车去了釜山。"],
+            ["비행기", "bihaenggi", "飞机", "비행기 시간이 몇 시예요?", "飞机是几点？"]
+          ]},
+          { t: "出行动作", items: [
+            ["타다", "tada", "乘坐", "저는 지하철을 타요.", "我坐地铁。"],
+            ["내리다", "naerida", "下车", "다음 역에서 내려 주세요.", "请在下一站下车。"],
+            ["걷다", "geotda", "走", "조금만 걸어요.", "走一小段路。"],
+            ["도착하다", "dochakhada", "到达", "곧 도착합니다.", "马上就要到了。"],
+            ["출발하다", "chulbalhada", "出发", "아홉 시에 출발해요.", "九点出发。"]
+          ]},
+          { t: "问路", items: [
+            ["길", "gil", "路", "길을 잃었어요.", "我迷路了。"],
+            ["왼쪽", "oenjjok", "左边", "왼쪽으로 가세요.", "请往左走。"],
+            ["오른쪽", "oreunjjok", "右边", "오른쪽에 있어요.", "在右边。"],
+            ["근처", "geuncheo", "附近", "근처에 약국이 있어요?", "附近有药店吗？"],
+            ["멀다", "meolda", "远", "여기서 좀 멀어요.", "离这儿有点远。"]
+          ]}
+        ]},
+        { t: "购物与钱", ic: "🛍️", c: "#1cb0f6", lessons: [
+          { t: "买东西", items: [
+            ["가게", "gage", "商店", "그 가게는 몇 시에 열어요?", "那家店几点开门？"],
+            ["시장", "sijang", "市场", "시장에서 과일을 사요.", "在市场买水果。"],
+            ["백화점", "baekhwajeom", "百货店", "주말에 백화점에 가요.", "周末去百货店。"],
+            ["물건", "mulgeon", "东西；商品", "이 물건 얼마예요?", "这东西多少钱？"],
+            ["사다", "sada", "买", "저는 책을 샀어요.", "我买了书。"]
+          ]},
+          { t: "价格", items: [
+            ["돈", "don", "钱", "돈이 조금 있어요.", "有一点钱。"],
+            ["얼마", "eolma", "多少（钱）", "이거 얼마예요?", "这个多少钱？"],
+            ["비싸다", "bissada", "贵", "너무 비싸요.", "太贵了。"],
+            ["싸다", "ssada", "便宜", "오늘은 싸요.", "今天便宜。"],
+            ["할인", "harin", "打折", "할인해 주세요.", "请给我打个折。"]
+          ]},
+          { t: "结账", items: [
+            ["계산서", "gyesanseo", "账单", "계산서 좀 주세요.", "请给我账单。"],
+            ["현금", "hyeongeum", "现金", "현금으로 낼게요.", "我用现金付。"],
+            ["카드", "kadeu", "卡", "카드 돼요?", "能刷卡吗？"],
+            ["거스름돈", "geoseureumdon", "找零", "거스름돈 주세요.", "请找我零钱。"],
+            ["영수증", "yeongsujeung", "收据", "영수증 필요하세요?", "需要收据吗？"]
+          ]}
+        ]},
+        { t: "天气与季节", ic: "🌤️", c: "#ce82ff", lessons: [
+          { t: "天气", items: [
+            ["날씨", "nalssi", "天气", "오늘 날씨가 좋아요.", "今天天气很好。"],
+            ["비", "bi", "雨", "비가 와요.", "下雨了。"],
+            ["눈", "nun", "雪", "눈이 많이 왔어요.", "下了很多雪。"],
+            ["바람", "baram", "风", "바람이 세요.", "风很大。"],
+            ["구름", "gureum", "云", "구름이 예뻐요.", "云很美。"]
+          ]},
+          { t: "季节", items: [
+            ["봄", "bom", "春天", "봄에 꽃이 펴요.", "春天开花了。"],
+            ["여름", "yeoreum", "夏天", "여름은 너무 더워요.", "夏天太热了。"],
+            ["가을", "gaeul", "秋天", "가을을 좋아해요.", "我喜欢秋天。"],
+            ["겨울", "gyeoul", "冬天", "겨울에 스키를 타요.", "冬天滑雪。"],
+            ["계절", "gyejeol", "季节", "좋아하는 계절이 뭐예요?", "你喜欢的季节是什么？"]
+          ]},
+          { t: "冷热", items: [
+            ["덥다", "deopda", "热", "오늘은 정말 덥네요.", "今天真热。"],
+            ["춥다", "chupda", "冷", "밖에 추워요.", "外面很冷。"],
+            ["따뜻하다", "ttatteutada", "温暖", "봄바람이 따뜻해요.", "春风很暖。"],
+            ["시원하다", "siwonhada", "凉爽", "비가 와서 시원해요.", "下了雨很凉快。"],
+            ["일기예보", "ilgiyebo", "天气预报", "일기예보 봤어요?", "看天气预报了吗？"]
+          ]}
         ]}
       ]
     },
@@ -387,6 +460,75 @@
             ["implement", "/ˈɪmplɪment/", "实施；执行", "They will implement the new policy.", "他们将实施新政策。"],
             ["illustrate", "/ˈɪləstreɪt/", "说明；举例", "Let me illustrate with an example.", "让我举个例子说明。"],
             ["evaluate", "/ɪˈvæljueɪt/", "评估", "We should evaluate the risks first.", "我们应该先评估风险。"]
+          ]}
+        ]},
+        { t: "医疗与健康", ic: "🩺", c: "#58cc02", lessons: [
+          { t: "看病", items: [
+            ["symptom", "/ˈsɪmptəm/", "症状", "Fever is a common symptom.", "发烧是常见症状。"],
+            ["diagnose", "/ˌdaɪəɡˈnoʊs/", "诊断", "The doctor diagnosed the disease quickly.", "医生很快诊断出病因。"],
+            ["treatment", "/ˈtriːtmənt/", "治疗", "The treatment worked well.", "治疗效果很好。"],
+            ["prescription", "/prɪˈskrɪpʃn/", "处方", "You need a prescription for this medicine.", "这个药需要处方。"],
+            ["recover", "/rɪˈkʌvər/", "恢复；康复", "She recovered in two weeks.", "她两周后康复了。"]
+          ]},
+          { t: "健康", items: [
+            ["nutrition", "/nuˈtrɪʃn/", "营养", "Good nutrition matters.", "好的营养很重要。"],
+            ["immunity", "/ɪˈmjuːnəti/", "免疫力", "Sleep improves immunity.", "睡眠增强免疫力。"],
+            ["exercise", "/ˈeksərsaɪz/", "锻炼", "Exercise keeps you healthy.", "锻炼让你健康。"],
+            ["balance", "/ˈbæləns/", "平衡", "Try to keep a balance between work and rest.", "尽量在工作与休息之间保持平衡。"],
+            ["mental", "/ˈmentl/", "心理的", "Mental health is just as important.", "心理健康同样重要。"]
+          ]},
+          { t: "医院", items: [
+            ["clinic", "/ˈklɪnɪk/", "诊所", "The clinic opens at eight.", "诊所八点开门。"],
+            ["emergency", "/ɪˈmɜːrdʒənsi/", "急诊；紧急情况", "Call emergency if it gets worse.", "如果变严重就挂急诊。"],
+            ["surgery", "/ˈsɜːrdʒəri/", "手术", "The surgery went smoothly.", "手术很顺利。"],
+            ["pharmacy", "/ˈfɑːrməsi/", "药店", "The pharmacy is next door.", "药店在隔壁。"],
+            ["allergy", "/ˈælərdʒi/", "过敏", "She has an allergy to seafood.", "她对海鲜过敏。"]
+          ]}
+        ]},
+        { t: "法律与道德", ic: "⚖️", c: "#1cb0f6", lessons: [
+          { t: "法律", items: [
+            ["law", "/lɔː/", "法律", "Everyone must follow the law.", "每个人都得遵守法律。"],
+            ["legal", "/ˈliːɡl/", "合法的；法律的", "The company made a legal agreement.", "公司签了合法协议。"],
+            ["right", "/raɪt/", "权利", "Everyone has the right to education.", "每个人都有受教育的权利。"],
+            ["responsibility", "/rɪˌspɑːnsəˈbɪləti/", "责任", "Taking responsibility is part of growing up.", "承担责任是成长的一部分。"],
+            ["prohibit", "/prəˈhɪbɪt/", "禁止", "Smoking is prohibited here.", "这里禁止吸烟。"]
+          ]},
+          { t: "道德", items: [
+            ["honest", "/ˈɑːnɪst/", "诚实的", "Be honest with me.", "跟我说实话。"],
+            ["moral", "/ˈmɔːrəl/", "道德上的", "It's a moral question.", "这是个道德问题。"],
+            ["respect", "/rɪˈspekt/", "尊重", "I respect your choice.", "我尊重你的选择。"],
+            ["fairness", "/ˈfernəs/", "公平", "Fairness matters in a team.", "团队里公平很重要。"],
+            ["virtue", "/ˈvɜːrtʃuː/", "美德", "Patience is a virtue.", "耐心是一种美德。"]
+          ]},
+          { t: "争议", items: [
+            ["argue", "/ˈɑːrɡjuː/", "争论", "They argued about money.", "他们为钱吵了起来。"],
+            ["conflict", "/ˈkɑːnflɪkt/", "冲突", "The conflict can be solved.", "冲突可以解决。"],
+            ["permit", "/pərˈmɪt/", "允许", "Smoking is not permitted.", "不许吸烟。"],
+            ["ban", "/bæn/", "禁止", "The city banned the use of plastic bags.", "这座城市禁用了塑料袋。"],
+            ["approve", "/əˈpruːv/", "批准；赞成", "The plan was approved.", "计划被批准了。"]
+          ]}
+        ]},
+        { t: "媒体与文化", ic: "🎭", c: "#ce82ff", lessons: [
+          { t: "媒体", items: [
+            ["media", "/ˈmiːdiə/", "媒体", "Social media shapes our views.", "社交媒体塑造我们的看法。"],
+            ["broadcast", "/ˈbrɔːdkæst/", "广播；播出", "The match will be broadcast live.", "比赛会直播。"],
+            ["journalist", "/ˈdʒɜːrnəlɪst/", "记者", "The journalist asked a hard question.", "记者问了尖锐的问题。"],
+            ["audience", "/ˈɔːdiəns/", "观众；听众", "The audience loved the show.", "观众很喜欢这个节目。"],
+            ["publish", "/ˈpʌblɪʃ/", "发表；出版", "The article was published online.", "文章发到网上了。"]
+          ]},
+          { t: "文化", items: [
+            ["culture", "/ˈkʌltʃər/", "文化", "I love Korean culture.", "我喜欢韩国文化。"],
+            ["tradition", "/trəˈdɪʃn/", "传统", "This is a local tradition.", "这是当地的传统。"],
+            ["custom", "/ˈkʌstəm/", "习俗", "It's a custom in my hometown.", "这是我老家的习俗。"],
+            ["heritage", "/ˈherɪtɪdʒ/", "遗产", "We should protect cultural heritage.", "我们应该保护文化遗产。"],
+            ["identity", "/aɪˈdentəti/", "身份；认同", "Language is part of identity.", "语言是身份认同的一部分。"]
+          ]},
+          { t: "艺术", items: [
+            ["literature", "/ˈlɪtrətʃər/", "文学", "She studies French literature.", "她学法国文学。"],
+            ["orchestra", "/ˈɔːrkɪstrə/", "管弦乐队", "The orchestra played beautifully.", "乐队演奏得很好。"],
+            ["exhibit", "/ɪɡˈzɪbɪt/", "展出", "The museum exhibits ancient pottery.", "博物馆展出古代陶器。"],
+            ["perform", "/pərˈfɔːrm/", "表演", "They performed on stage.", "他们在台上表演。"],
+            ["masterpiece", "/ˈmæstərpiːs/", "杰作", "This novel is a masterpiece.", "这部小说是杰作。"]
           ]}
         ]}
       ]
@@ -592,6 +734,18 @@
   }
 
   /* ───────────── 渲染：首页 ───────────── */
+  function unitDone(lang, ui) {
+    var u = DATA[lang].units[ui];
+    if (!u) return false;
+    for (var i = 0; i < u.lessons.length; i++) {
+      if (!(S.done[lang + ":" + ui + ":" + i] > 0)) return false;
+    }
+    return true;
+  }
+  function unitUnlocked(lang, ui) {
+    return ui === 0 || unitDone(lang, ui - 1);
+  }
+
   function renderHome() {
     syncDaily();
     var D = DATA[S.lang];
@@ -612,15 +766,22 @@
     h += '</div>';
     h += '<div class="units">';
     D.units.forEach(function (u, ui) {
-      var words = 0; u.lessons.forEach(function (l) { words += l.items.length; });
-      h += '<section class="unit"><div class="uhead" style="--uc:' + u.c + '">';
-      h += '<span class="uic">' + u.ic + '</span><div><div class="ut">' + esc(u.t) + '</div>';
-      h += '<div class="us">' + u.lessons.length + ' 节 · ' + words + ' 词</div></div></div>';
+      var words = 0, doneCount = 0;
+      u.lessons.forEach(function (l) { words += l.items.length; });
+      u.lessons.forEach(function (_, i) { if ((S.done[S.lang + ':' + ui + ':' + i] || 0) > 0) doneCount++; });
+      var unlocked = unitUnlocked(S.lang, ui);
+      var finished = unitDone(S.lang, ui);
+      h += '<section class="unit' + (unlocked ? '' : ' locked') + '"><div class="uhead" style="--uc:' + u.c + '">';
+      h += '<span class="uic">' + (unlocked ? u.ic : '🔒') + '</span><div style="flex:1"><div class="ut">' + esc(u.t) + '</div>';
+      h += '<div class="us">' + u.lessons.length + ' 节 · ' + words + ' 词 · ' + doneCount + '/' + u.lessons.length + (finished ? ' 🏆 已完成' : '') + '</div></div>';
+      if (finished) h += '<span class="ubadge">完成</span>';
+      else if (!unlocked) h += '<span class="ulock">先学完上一章</span>';
+      h += '</div>';
       h += '<div class="lessons">';
       u.lessons.forEach(function (ls, li) {
         var key = S.lang + ':' + ui + ':' + li;
         var done = S.done[key] || 0;
-        h += '<button class="bub' + (done ? ' done' : '') + '" data-lesson="' + ui + ':' + li + '" data-n="' + (done ? "✓" : String(li + 1)) + '"><em>' + esc(ls.t) + '</em></button>';
+        h += '<button class="bub' + (done ? ' done' : '') + (unlocked ? '' : ' dim') + '" data-lesson="' + ui + ':' + li + '" data-n="' + (done ? "✓" : String(li + 1)) + '"><em>' + esc(ls.t) + '</em></button>';
       });
       h += '</div></section>';
     });
@@ -907,6 +1068,9 @@
     if (L.ui >= 0) {
       S.done[L.key] = (S.done[L.key] || 0) + 1;
       if (L.lang === "ko") S.todayKo = (S.todayKo || 0) + 1; else S.todayEn = (S.todayEn || 0) + 1;
+      if (L.ui >= 0 && unitDone(L.lang, L.ui)) {
+        toast("🏆 第 " + (L.ui + 1) + " 章学完了！下一章已解锁");
+      }
       if (goalDone() && S.lifeDate !== t) {
         S.lifeDate = t;
         reachedNow = true;
@@ -950,9 +1114,14 @@
     // 进入章节
     var ls = el.getAttribute("data-lesson");
     if (ls) {
-      sfxTap();
       var p = ls.split(":");
-      startLesson(parseInt(p[0], 10), parseInt(p[1], 10));
+      var ui0 = parseInt(p[0], 10);
+      if (!unitUnlocked(S.lang, ui0)) {
+        toast("这一章还没解锁～先把第 " + ui0 + " 章学完");
+        return;
+      }
+      sfxTap();
+      startLesson(ui0, parseInt(p[1], 10));
       return;
     }
 
