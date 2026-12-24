@@ -11,6 +11,8 @@ import android.content.Intent;
 import android.os.Build;
 
 import java.util.Calendar;
+import java.util.Map;
+import android.content.SharedPreferences;
 
 /**
  * 后台每日提醒（供自定义 APP 的 tasks.schedule repeat=daily 使用）。
@@ -21,6 +23,7 @@ public class ReminderReceiver extends BroadcastReceiver {
 
     public static final String ACTION_FIRE = "app.floatphone.apk.REMINDER_FIRE";
     public static final String CHANNEL_ID = "float_daily_reminder";
+    public static final String PREFS = "float_reminder_schedules";
 
     @Override
     public void onReceive(Context context, Intent intent) {
@@ -97,10 +100,36 @@ public class ReminderReceiver extends BroadcastReceiver {
                 cal.add(Calendar.DAY_OF_YEAR, 1);
             }
             am.setInexactRepeating(AlarmManager.RTC_WAKEUP, cal.getTimeInMillis(), AlarmManager.INTERVAL_DAY, pi);
+            // 记下来，开机后重新注册（系统重启会清掉已排的闹钟）
+            try {
+                context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                        .putString(key, hour + "|" + minute + "|" + (title == null ? "" : title) + "|" + (body == null ? "" : body))
+                        .apply();
+            } catch (Throwable ignored) { }
             return true;
         } catch (Throwable ignored) {
             return false;
         }
+    }
+
+    /** 开机 / 应用被系统重启后，把之前排的每日提醒重新挂回 AlarmManager */
+    static void restoreAll(Context context) {
+        try {
+            SharedPreferences sp = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+            Map<String, ?> all = sp.getAll();
+            for (Map.Entry<String, ?> entry : all.entrySet()) {
+                Object raw = entry.getValue();
+                if (raw == null) continue;
+                String[] parts = String.valueOf(raw).split("\\|", 4);
+                if (parts.length < 2) continue;
+                int hour = 8, minute = 0;
+                try { hour = Integer.parseInt(parts[0]); } catch (Throwable ignored) { }
+                try { minute = Integer.parseInt(parts[1]); } catch (Throwable ignored) { }
+                String title = parts.length > 2 ? parts[2] : "";
+                String body = parts.length > 3 ? parts[3] : "";
+                scheduleDaily(context, entry.getKey(), hour, minute, title, body);
+            }
+        } catch (Throwable ignored) { }
     }
 
     static boolean cancel(Context context, String id) {
@@ -115,6 +144,7 @@ public class ReminderReceiver extends BroadcastReceiver {
             PendingIntent pi = PendingIntent.getBroadcast(context, key.hashCode(), i, flags);
             am.cancel(pi);
             pi.cancel();
+            try { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(key).apply(); } catch (Throwable ignored) { }
             return true;
         } catch (Throwable ignored) {
             return false;

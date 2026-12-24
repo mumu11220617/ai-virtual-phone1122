@@ -703,7 +703,10 @@
       h += '<div class="foot ' + (good ? "good" : "bad") + '">';
       h += '<div class="fmsg">' + (good ? "答对了！🎉" : "还差一点…：" + esc(q.ans)) +
         '<small>' + esc(q.it[0]) + ' · ' + esc(q.it[1]) + ' — ' + esc(q.it[2]) + '</small></div>';
-      h += '<button class="fbtn ' + (good ? "" : "red") + '" data-act="next">继续</button></div>';
+      h += '<div style="display:flex;gap:10px;align-items:center">';
+      h += '<button class="mini" data-speak="' + esc(q.it[0]) + '" style="flex:0 0 auto">🔊 再听</button>';
+      h += '<button class="fbtn ' + (good ? "" : "red") + '" data-act="next" style="flex:1">继续</button>';
+      h += '</div></div>';
     }
     root.innerHTML = h;
   }
@@ -959,7 +962,8 @@
 
     // 选项
     var oi = el.getAttribute("data-opt");
-    if (oi != null && L && !L.checked) {
+    if (oi != null && L) {
+      if (L.checked) { speak(L.qs[L.i].it[0]); return; }
       sfxTap();
       L.pick = L.qs[L.i].opts[parseInt(oi, 10)];
       render();
