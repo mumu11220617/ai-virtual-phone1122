@@ -42,14 +42,95 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var webView: WebView
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
+    /** 拍照分支：相机把照片写到这个 FileProvider uri；非 null 说明本次是拍照 */
+    private var pendingCameraUri: Uri? = null
 
     private val fileChooserLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
         val callback = filePathCallback ?: return@registerForActivityResult
         filePathCallback = null
-        val data = result.data?.data
-        callback.onReceiveValue(if (data != null) arrayOf(data) else emptyArray())
+        val cameraUri = pendingCameraUri
+        pendingCameraUri = null
+        if (cameraUri != null) {
+            callback.onReceiveValue(if (result.resultCode == android.app.Activity.RESULT_OK) arrayOf(cameraUri) else emptyArray())
+            return@registerForActivityResult
+        }
+        val data = result.data
+        val uris = ArrayList<Uri>()
+        if (data != null) {
+            val clip = data.clipData
+            if (clip != null) {
+                for (i in 0 until clip.itemCount) clip.getItemAt(i)?.uri?.let { uris.add(it) }
+            } else {
+                data.data?.let { uris.add(it) }
+            }
+        }
+        callback.onReceiveValue(uris.toTypedArray())
+    }
+
+    // 网页里 <input type=file capture>（拍照按钮）走这条路：先要 CAMERA 权限，再开系统相机
+    private val cameraPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            if (!launchCameraChooser()) finishFileChooser()
+        } else {
+            Toast.makeText(this, "没有相机权限，打不开拍照", Toast.LENGTH_SHORT).show()
+            finishFileChooser()
+        }
+    }
+
+    private fun finishFileChooser(uris: Array<Uri> = emptyArray()) {
+        val callback = filePathCallback ?: return
+        filePathCallback = null
+        pendingCameraUri = null
+        callback.onReceiveValue(uris)
+    }
+
+    /** 用系统相机拍一张，写到 cache/camera/ 下，返回的照片通过 FileProvider uri 回传给页面 */
+    private fun launchCameraChooser(): Boolean = runCatching {
+        val dir = java.io.File(cacheDir, "camera").apply { mkdirs() }
+        val photo = java.io.File(dir, "photo_${System.currentTimeMillis()}.jpg")
+        val uri = androidx.core.content.FileProvider.getUriForFile(this, "$packageName.fileprovider", photo)
+        val intent = Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE).apply {
+            putExtra(android.provider.MediaStore.EXTRA_OUTPUT, uri)
+            addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        pendingCameraUri = uri
+        fileChooserLauncher.launch(intent)
+        true
+    }.getOrElse {
+        pendingCameraUri = null
+        fileChooserLauncher.launch(buildGalleryIntent(null))
+        true
+    }
+
+    /** 图片选择：优先直接开相册（系统照片选择器 / 图库），不再落到「文件」列表 */
+    private fun buildGalleryIntent(params: WebChromeClient.FileChooserParams?): Intent {
+        val accepts = params?.acceptTypes?.filter { it.isNotBlank() } ?: emptyList()
+        val multi = params?.mode == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE
+        val wantsImage = accepts.isEmpty() || accepts.any { it.startsWith("image/") || it == "*/*" }
+        if (wantsImage) {
+            if (Build.VERSION.SDK_INT >= 33) {
+                val picker = Intent(android.provider.MediaStore.ACTION_PICK_IMAGES).apply {
+                    type = "image/*"
+                    if (multi) putExtra(android.provider.MediaStore.EXTRA_PICK_IMAGES_MAX, 12)
+                }
+                if (picker.resolveActivity(packageManager) != null) return picker
+            }
+            val pick = Intent(Intent.ACTION_PICK, android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI).apply {
+                type = "image/*"
+                putExtra(Intent.EXTRA_ALLOW_MULTIPLE, multi)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            if (pick.resolveActivity(packageManager) != null) return pick
+        }
+        return params?.createIntent() ?: Intent(Intent.ACTION_GET_CONTENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = accepts.firstOrNull() ?: "*/*"
+            putExtra(Intent.EXTRA_ALLOW_MULTIPLE, multi)
+        }
     }
 
     private val notifPermissionLauncher = registerForActivityResult(
@@ -143,8 +224,20 @@ class MainActivity : AppCompatActivity() {
             ): Boolean {
                 filePathCallback?.onReceiveValue(emptyArray())
                 filePathCallback = callback
+                pendingCameraUri = null
                 return runCatching {
-                    fileChooserLauncher.launch(params.createIntent()); true
+                    if (params.isCaptureEnabled) {
+                        // 页面里的「拍照」按钮（<input capture>）
+                        if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+                            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                        } else if (!launchCameraChooser()) {
+                            finishFileChooser()
+                        }
+                    } else {
+                        // 正常选图：直接开相册
+                        fileChooserLauncher.launch(buildGalleryIntent(params))
+                    }
+                    true
                 }.getOrElse {
                     filePathCallback = null; false
                 }

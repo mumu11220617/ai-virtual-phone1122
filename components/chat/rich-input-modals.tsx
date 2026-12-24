@@ -17,6 +17,7 @@ export function PhotoInputModal({ onSend, onClose }: PhotoInputModalProps) {
     const [desc, setDesc] = useState("");
     const [imageDataUrls, setImageDataUrls] = useState<string[]>([]);
     const fileInputRef = useRef<HTMLInputElement>(null);
+    const cameraInputRef = useRef<HTMLInputElement>(null);
 
     const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
         const files = Array.from(e.target.files ?? []);
@@ -105,8 +106,24 @@ export function PhotoInputModal({ onSend, onClose }: PhotoInputModalProps) {
                                 <line x1="12" y1="5" x2="12" y2="19" />
                                 <line x1="5" y1="12" x2="19" y2="12" />
                             </svg>
-                            <span className="ts-12 text-[var(--c-icon)]">点击上传图片（可多选，最多 {MAX_PHOTO_BATCH} 张）</span>
+                            <span className="ts-12 text-[var(--c-icon)]">点击从相册选图（可多选，最多 {MAX_PHOTO_BATCH} 张）</span>
                         </div>
+                    </div>
+                )}
+                {imageDataUrls.length < MAX_PHOTO_BATCH && (
+                    <div className="w-full flex gap-2">
+                        {imageDataUrls.length > 0 && (
+                            <button
+                                type="button"
+                                onClick={() => fileInputRef.current?.click()}
+                                className="ui-btn ui-btn-ghost ui-btn-bordered-ghost flex-1"
+                            >从相册选</button>
+                        )}
+                        <button
+                            type="button"
+                            onClick={() => cameraInputRef.current?.click()}
+                            className="ui-btn ui-btn-ghost ui-btn-bordered-ghost flex-1"
+                        >📷 拍一张</button>
                     </div>
                 )}
                 <input
@@ -114,6 +131,14 @@ export function PhotoInputModal({ onSend, onClose }: PhotoInputModalProps) {
                     type="file"
                     accept="image/*"
                     multiple
+                    className="hidden"
+                    onChange={handleFileChange}
+                />
+                <input
+                    ref={cameraInputRef}
+                    type="file"
+                    accept="image/*"
+                    capture="environment"
                     className="hidden"
                     onChange={handleFileChange}
                 />

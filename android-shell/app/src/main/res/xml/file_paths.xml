@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- 壳内「拍照」拍的临时照片（发送后由页面读走，缓存目录会被系统自动清理） -->
+    <cache-path name="camera" path="camera/" />
+</paths>
