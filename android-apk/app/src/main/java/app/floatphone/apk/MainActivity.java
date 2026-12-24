@@ -98,6 +98,7 @@ public class MainActivity extends Activity {
     private GeolocationPermissions.Callback pendingGeoCallback;
     private static final int REQ_GEO_PERM = 7003;
     private static final int REQ_SAVE_PERM = 7004;
+    private static final int REQ_NOTIF_PERM = 7005;
 
     @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
     @Override
@@ -299,6 +300,13 @@ public class MainActivity extends Activity {
         web.addJavascriptInterface(new HealthJs(), "AndroidHealth");
         web.addJavascriptInterface(new SaveJs(), "AndroidSaver");
         web.addJavascriptInterface(new ShopJs(), "AndroidShop");
+        web.addJavascriptInterface(new AlarmJs(), "AndroidAlarm");
+        if (Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            try {
+                requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIF_PERM);
+            } catch (Throwable ignored) { }
+        }
         web.loadUrl(START_URL);
     }
 
@@ -1276,6 +1284,29 @@ public class MainActivity extends Activity {
                     .replace('?', '_').replace('"', '_').replace('<', '_').replace('>', '_').replace('|', '_');
             if (name.length() > 120) name = name.substring(0, 120);
             return name;
+        }
+    }
+
+    /** 网页/自定义 APP 排的每日提醒 → 系统闹钟（float 没开着也能弹通知） */
+    private class AlarmJs {
+        @JavascriptInterface
+        public boolean scheduleDaily(String id, int hour, int minute, String title, String body) {
+            return ReminderReceiver.scheduleDaily(MainActivity.this, id, hour, minute, title, body);
+        }
+
+        @JavascriptInterface
+        public boolean cancel(String id) {
+            return ReminderReceiver.cancel(MainActivity.this, id);
+        }
+
+        @JavascriptInterface
+        public boolean post(String title, String body) {
+            try {
+                ReminderReceiver.showNotification(MainActivity.this, "manual", title == null ? "" : title, body == null ? "" : body);
+                return true;
+            } catch (Throwable t) {
+                return false;
+            }
         }
     }
 

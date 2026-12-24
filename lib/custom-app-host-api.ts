@@ -1618,6 +1618,38 @@ function taskActionList(actions: CustomAppHostAction | CustomAppHostAction[] | u
   return Array.isArray(actions) ? actions : [actions];
 }
 
+type NativeAlarmBridge = {
+  scheduleDaily?: (id: string, hour: number, minute: number, title: string, body: string) => boolean;
+  cancel?: (id: string) => boolean;
+};
+
+function nativeAlarmBridge(): NativeAlarmBridge | null {
+  try {
+    if (typeof window === "undefined") return null;
+    const bridge = (window as unknown as { AndroidAlarm?: NativeAlarmBridge }).AndroidAlarm;
+    return bridge && (typeof bridge.scheduleDaily === "function" || typeof bridge.cancel === "function") ? bridge : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 每日重复任务同时挂到安卓原生闹钟（float 没开着也能弹系统通知） */
+function syncNativeDailyAlarm(task: CustomAppScheduledTask, appName: string): void {
+  if (task.repeat !== "daily") return;
+  const bridge = nativeAlarmBridge();
+  if (!bridge?.scheduleDaily) return;
+  try {
+    const d = new Date(task.runAt);
+    if (Number.isNaN(d.getTime())) return;
+    const actions = taskActionList(task.action);
+    const notify = actions.find(a => a.type === "ui.notification" || a.type === "notification");
+    const payload = (notify?.payload ?? {}) as Record<string, unknown>;
+    const title = cleanText(notify?.title ?? payload.title ?? appName, 60) || appName;
+    const body = cleanText(notify?.body ?? payload.body ?? notify?.message ?? payload.message ?? "", 200);
+    bridge.scheduleDaily(task.id, d.getHours(), d.getMinutes(), title, body);
+  } catch { /* ignore */ }
+}
+
 export function scheduleCustomAppTask(app: InstalledCustomApp, input: Record<string, unknown>): CustomAppScheduledTask {
   const now = new Date().toISOString();
   const rawAction = input.action ?? input.actions ?? (input.type ? input : undefined);
@@ -1637,10 +1669,12 @@ export function scheduleCustomAppTask(app: InstalledCustomApp, input: Record<str
     updatedAt: now,
   };
   saveTasks([task, ...loadCustomAppTasks().filter(item => !(item.appId === task.appId && item.id === task.id))]);
+  syncNativeDailyAlarm(task, app.name || "提醒");
   return task;
 }
 
 export function cancelCustomAppTask(appId: string, taskId: string): boolean {
+  try { nativeAlarmBridge()?.cancel?.(taskId); } catch { /* ignore */ }
   let changed = false;
   const now = new Date().toISOString();
   const next = loadCustomAppTasks().map(task => {
