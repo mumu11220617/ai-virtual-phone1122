@@ -1,0 +1,989 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+<title>叮咚语塔</title>
+<style>
+  :root{
+    --g:#58cc02; --gd:#4aa802; --gsoft:#d7ffb8;
+    --b:#1cb0f6; --bd:#1899d6;
+    --y:#ffc800; --r:#ff4b4b; --rsoft:#ffdfe0;
+    --ink:#3c3c3c; --sub:#8d8d8d; --line:#e5e5e5; --soft:#f7f7f7;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;padding:0;background:#fff;color:var(--ink);
+    font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Noto Sans CJK SC","Microsoft YaHei",sans-serif;
+    -webkit-user-select:none;user-select:none}
+  #root{min-height:100vh;display:flex;flex-direction:column;padding-bottom:64px}
+  button{font-family:inherit;color:inherit;cursor:pointer}
+
+  /* 顶部统计 */
+  .hd{display:flex;gap:8px;padding:14px 14px 6px;justify-content:space-between}
+  .stat{flex:1;display:flex;align-items:center;justify-content:center;gap:4px;font-size:15px;
+    background:var(--soft);border-radius:14px;padding:7px 0}
+  .stat b{font-size:15px}
+  .goal{padding:6px 16px 0}
+  .gt{font-size:12.5px;color:var(--sub);margin-bottom:5px}
+  .gbar{height:10px;background:var(--soft);border-radius:99px;overflow:hidden}
+  .gbar i{display:block;height:100%;background:var(--y);border-radius:99px;transition:width .4s}
+
+  .langsw{display:flex;gap:8px;padding:12px 14px 2px}
+  .langsw button{flex:1;border:2px solid var(--line);background:#fff;border-radius:14px;padding:9px 0;font-size:14px;font-weight:700;color:var(--sub)}
+  .langsw button.on{border-color:var(--b);color:var(--b);background:#eef9ff}
+
+  /* 单元卡片 */
+  .units{padding:12px 14px 20px;display:flex;flex-direction:column;gap:14px}
+  .unit{border:2px solid var(--line);border-radius:18px;overflow:hidden;background:#fff}
+  .uhead{display:flex;align-items:center;gap:10px;padding:12px 14px;background:color-mix(in srgb,var(--uc) 16%,#fff);border-bottom:2px solid var(--line)}
+  .uic{width:40px;height:40px;border-radius:12px;display:flex;align-items:center;justify-content:center;font-size:22px;background:var(--uc);color:#fff}
+  .ut{font-size:15.5px;font-weight:800}
+  .us{font-size:12px;color:var(--sub);margin-top:2px}
+  .lessons{display:flex;flex-wrap:wrap;gap:10px;padding:12px 14px 16px}
+  .bub{position:relative;width:60px;padding-top:8px;border:0;background:none;display:flex;flex-direction:column;align-items:center;gap:4px}
+  .bub::before{content:attr(data-n);width:46px;height:46px;border-radius:50%;background:var(--g);
+    color:#fff;font-size:18px;font-weight:800;display:flex;align-items:center;justify-content:center;
+    box-shadow:0 4px 0 var(--gd)}
+  .bub.done::before{background:#fff;color:var(--g);border:3px solid var(--g);box-shadow:0 4px 0 #cfe8b0}
+  .bub em{font-size:10.5px;font-style:normal;color:var(--sub);text-align:center;line-height:1.2;max-width:74px}
+  .bub:active::before{transform:translateY(2px);box-shadow:0 2px 0 var(--gd)}
+
+  /* 底部导航 */
+  .nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:#fff;border-top:2px solid var(--line);z-index:20}
+  .nav button{flex:1;border:0;background:none;padding:9px 0 10px;font-size:11.5px;color:var(--sub);display:flex;flex-direction:column;align-items:center;gap:2px}
+  .nav button b{font-size:19px;font-weight:400}
+  .nav button.on{color:var(--b)}
+
+  /* 答题页 */
+  .lbar{display:flex;align-items:center;gap:10px;padding:14px 14px 8px}
+  .quit{border:0;background:none;font-size:22px;color:var(--sub);width:32px}
+  .pbar{flex:1;height:14px;background:var(--soft);border-radius:99px;overflow:hidden}
+  .pbar i{display:block;height:100%;background:var(--g);border-radius:99px;transition:width .3s}
+  .heartpill{font-size:14px;font-weight:800;color:var(--r)}
+  .qbody{flex:1;padding:8px 18px 150px}
+  .qt{font-size:16px;font-weight:800;margin:10px 0 12px}
+  .qword{font-size:30px;font-weight:800;line-height:1.3}
+  .qword.big{font-size:26px}
+  .qsub{font-size:14px;color:var(--sub);margin-top:4px}
+  .spk{border:2px solid var(--line);background:#fff;border-radius:14px;font-size:20px;padding:6px 12px;margin-top:10px;box-shadow:0 3px 0 var(--line)}
+  .spk:active{transform:translateY(2px);box-shadow:0 1px 0 var(--line)}
+  .opts{display:flex;flex-direction:column;gap:10px;margin-top:18px}
+  .opt{border:2px solid var(--line);border-bottom-width:4px;background:#fff;border-radius:14px;padding:14px;font-size:17px;font-weight:700;text-align:left}
+  .opt:active{transform:translateY(2px)}
+  .opt.sel{border-color:var(--b);color:var(--b);background:#eef9ff;border-bottom-width:4px}
+  .opt.right{border-color:var(--g);color:var(--gd);background:var(--gsoft)}
+  .opt.wrong{border-color:var(--r);color:var(--r);background:var(--rsoft)}
+  .opt .rom{display:block;font-size:12px;font-weight:400;color:var(--sub);margin-top:3px}
+
+  .slots{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 18px}
+  .slot{min-width:42px;height:44px;border-bottom:3px solid var(--line);border-top:0;border-left:0;border-right:0;background:none;font-size:22px;font-weight:800;padding:0 6px}
+  .slot.fill{border-bottom-color:var(--b)}
+  .tiles{display:flex;flex-wrap:wrap;gap:8px}
+  .tile{border:2px solid var(--line);border-bottom-width:4px;background:#fff;border-radius:12px;min-width:44px;height:44px;font-size:20px;font-weight:800;padding:0 10px}
+  .tile.used{opacity:.25}
+  .tile:active{transform:translateY(2px)}
+
+  /* 底部反馈条 */
+  .foot{position:fixed;left:0;right:0;bottom:0;padding:12px 16px calc(12px + env(safe-area-inset-bottom,0px));background:#fff;border-top:2px solid var(--line);z-index:30}
+  .foot.good{background:var(--gsoft);border-top-color:#b9f08d}
+  .foot.bad{background:var(--rsoft);border-top-color:#ffc4c4}
+  .fmsg{font-size:14px;font-weight:800;margin-bottom:8px}
+  .fmsg small{display:block;font-weight:500;font-size:13px;color:#5a6a4a;margin-top:3px}
+  .foot.bad .fmsg small{color:#b04a4a}
+  .fbtn{width:100%;border:0;border-radius:16px;padding:14px;font-size:16px;font-weight:800;color:#fff;background:var(--g);box-shadow:0 4px 0 var(--gd)}
+  .fbtn:disabled{background:#e5e5e5;color:#afafaf;box-shadow:0 4px 0 #d0d0d0}
+  .fbtn.blue{background:var(--b);box-shadow:0 4px 0 var(--bd)}
+  .fbtn.red{background:var(--r);box-shadow:0 4px 0 #d63a3a}
+  .fbtn:active:not(:disabled){transform:translateY(3px);box-shadow:none}
+
+  /* 结果页 */
+  .doneWrap{flex:1;padding:36px 22px;text-align:center}
+  .doneWrap h1{font-size:26px;margin:6px 0 4px}
+  .doneWrap .sub{color:var(--sub);font-size:14px}
+  .cards{display:flex;gap:10px;margin:26px 0}
+  .kpi{flex:1;border:2px solid var(--line);border-radius:16px;padding:12px 6px}
+  .kpi b{display:block;font-size:22px}
+  .kpi span{font-size:11.5px;color:var(--sub)}
+  .confetti{position:fixed;left:0;right:0;top:0;height:100vh;pointer-events:none;overflow:hidden;z-index:40}
+  .confetti i{position:absolute;font-size:22px;animation:fall linear forwards}
+  @keyframes fall{from{transform:translateY(-40px) rotate(0)}to{transform:translateY(105vh) rotate(540deg)}}
+
+  /* 复习 / 设置 */
+  .page{padding:14px 16px 20px}
+  .page h2{font-size:18px;margin:6px 0 10px}
+  .page p.hint{font-size:13px;color:var(--sub);line-height:1.7;margin:0 0 14px}
+  .wrow{display:flex;align-items:center;gap:10px;border-bottom:1px solid var(--line);padding:10px 0}
+  .wrow .w{font-size:16px;font-weight:700}
+  .wrow .z{font-size:12.5px;color:var(--sub)}
+  .wrow .bad{margin-left:auto;font-size:11.5px;color:var(--r)}
+  .wrow button{border:0;background:var(--soft);border-radius:10px;padding:6px 10px;font-size:14px}
+  .swrow{display:flex;align-items:center;justify-content:space-between;padding:14px 0;border-bottom:1px solid var(--line);font-size:15px}
+  .sw{width:50px;height:28px;border-radius:99px;border:0;background:#ddd;position:relative}
+  .sw i{position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:#fff;transition:transform .2s}
+  .sw.on{background:var(--g)}
+  .sw.on i{transform:translateX(22px)}
+  .mini{border:2px solid var(--line);background:#fff;border-radius:14px;padding:11px 16px;font-size:14px;font-weight:700}
+  .mini.red{color:var(--r);border-color:#ffcccc}
+  .row2{display:flex;gap:10px;margin:14px 0}
+  .row2 button{flex:1}
+  .combo{position:fixed;left:50%;top:70px;transform:translateX(-50%);font-size:22px;font-weight:900;color:var(--y);
+    text-shadow:0 2px 0 #e0a600;opacity:0;transition:opacity .3s;pointer-events:none;z-index:50}
+  .combo.show{opacity:1}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<div class="combo" id="combo"></div>
+<script>
+(function () {
+  "use strict";
+  var API = window.AiPhone || null;
+  var root = document.getElementById("root");
+  var comboEl = document.getElementById("combo");
+  var MAX_HEARTS = 5;
+  var DAILY_GOAL = 30;
+  var HEART_MS = 15 * 60 * 1000;
+
+  /* ───────────── 词库 ───────────── */
+  var DATA = {
+    ko: {
+      label: "韩语", flag: "🇰🇷", lang: "ko-KR",
+      units: [
+        { t: "问候与礼貌", ic: "👋", c: "#58cc02", lessons: [
+          { t: "基本问候", items: [
+            ["안녕하세요", "annyeonghaseyo", "你好（敬语）", "안녕하세요, 처음 뵙겠습니다.", "你好，初次见面。"],
+            ["안녕히 가세요", "annyeonghi gaseyo", "再见（对离开的人）", "안녕히 가세요! 내일 봐요.", "再见！明天见。"],
+            ["안녕히 계세요", "annyeonghi gyeseyo", "再见（对留下的人）", "안녕히 계세요, 선생님.", "老师，再见。"],
+            ["감사합니다", "gamsahamnida", "谢谢", "도와주셔서 감사합니다.", "谢谢你的帮助。"],
+            ["죄송합니다", "joesonghamnida", "对不起", "늦어서 죄송합니다.", "对不起，我来晚了。"]
+          ]},
+          { t: "自我介绍", items: [
+            ["저", "jeo", "我（谦称）", "저는 중국 사람입니다.", "我是中国人。"],
+            ["이름", "ireum", "名字", "제 이름은 민지입니다.", "我的名字是敏智。"],
+            ["반갑습니다", "bangapseumnida", "很高兴见到你", "만나서 반갑습니다.", "很高兴见到你。"],
+            ["학생", "haksaeng", "学生", "저는 학생입니다.", "我是学生。"],
+            ["선생님", "seonsaengnim", "老师", "선생님, 안녕하세요?", "老师，您好？"]
+          ]},
+          { t: "常用客气话", items: [
+            ["괜찮아요", "gwaenchanayo", "没关系／还好", "괜찮아요, 걱정하지 마세요.", "没关系，别担心。"],
+            ["알겠습니다", "algesseumnida", "明白了", "알겠습니다, 조심할게요.", "明白了，我会小心的。"],
+            ["잠시만요", "jamsimanyo", "请稍等", "잠시만요, 바로 갈게요.", "请稍等，我马上就去。"],
+            ["다시 한번", "dasi hanbeon", "再一次", "다시 한번 말해 주세요.", "请再说一次。"],
+            ["천천히", "cheoncheonhi", "慢慢地", "천천히 말해 주세요.", "请慢慢说。"]
+          ]}
+        ]},
+        { t: "人物与感情", ic: "🫶", c: "#1cb0f6", lessons: [
+          { t: "家人", items: [
+            ["가족", "gajok", "家人／家庭", "우리 가족은 네 명이에요.", "我家有四口人。"],
+            ["엄마", "eomma", "妈妈", "엄마가 김치를 만들어요.", "妈妈做泡菜。"],
+            ["아빠", "appa", "爸爸", "아빠는 회사에 가요.", "爸爸去公司。"],
+            ["언니", "eonni", "姐姐（女生叫）", "언니는 예뻐요.", "姐姐很漂亮。"],
+            ["오빠", "oppa", "哥哥（女生叫）", "오빠가 노래를 잘해요.", "哥哥唱歌很好听。"]
+          ]},
+          { t: "身边的人", items: [
+            ["친구", "chingu", "朋友", "친구와 같이 왔어요.", "和朋友一起来的。"],
+            ["남자", "namja", "男人", "저 남자는 제 선생님이에요.", "那个男人是我的老师。"],
+            ["여자", "yeoja", "女人", "그 여자는 누구예요?", "那个女人是谁？"],
+            ["우리", "uri", "我们", "우리 같이 먹어요.", "我们一起吃吧。"],
+            ["사람", "saram", "人", "좋은 사람이에요.", "是个好人。"]
+          ]},
+          { t: "喜好与情感", items: [
+            ["좋아하다", "joahada", "喜欢", "저는 고양이를 좋아해요.", "我喜欢猫。"],
+            ["싫어하다", "sireohada", "讨厌", "저는 매운 음식을 싫어해요.", "我讨厌辣的食物。"],
+            ["보고 싶다", "bogo sipda", "想念", "너무 보고 싶어요.", "好想你。"],
+            ["사랑", "sarang", "爱", "사랑해요.", "我爱你。"],
+            ["행복", "haengbok", "幸福", "오늘은 정말 행복해요.", "今天真的很幸福。"]
+          ]}
+        ]},
+        { t: "数字与时间", ic: "🕒", c: "#ce82ff", lessons: [
+          { t: "数字", items: [
+            ["하나", "hana", "一", "하나, 둘, 셋!", "一、二、三！"],
+            ["둘", "dul", "二", "둘 중에 하나를 골라요.", "在两者中选一个。"],
+            ["셋", "set", "三", "셋까지 세어요.", "数到三。"],
+            ["넷", "net", "四", "넷이서 식사해요.", "四个人一起吃饭。"],
+            ["다섯", "daseot", "五", "다섯 시에 만나요.", "五点见。"]
+          ]},
+          { t: "时间词", items: [
+            ["오늘", "oneul", "今天", "오늘 뭐 해요?", "今天做什么？"],
+            ["내일", "naeil", "明天", "내일 다시 만나요.", "明天再见。"],
+            ["어제", "eoje", "昨天", "어제 말한 책이에요.", "是昨天说的那本书。"],
+            ["지금", "jigeum", "现在", "지금 어디에 있어요?", "你现在在哪里？"],
+            ["시간", "sigan", "时间", "시간이 없어요.", "没有时间。"]
+          ]},
+          { t: "一天", items: [
+            ["아침", "achim", "早上", "아침에 커피를 마셔요.", "早上喝咖啡。"],
+            ["점심", "jeomsim", "中午／午饭", "점심 먹으러 가요.", "去吃午饭吧。"],
+            ["저녁", "jeonyeok", "晚上／晚饭", "저녁에 산책해요.", "晚上散步。"],
+            ["밤", "bam", "夜晚", "밤에 잘 자요.", "晚上睡个好觉。"],
+            ["주말", "jumal", "周末", "주말에 뭐 해요?", "周末做什么？"]
+          ]}
+        ]},
+        { t: "吃吃喝喝", ic: "🍚", c: "#ff9600", lessons: [
+          { t: "食物", items: [
+            ["밥", "bap", "饭", "밥 먹었어요?", "吃饭了吗？"],
+            ["김치", "gimchi", "泡菜", "김치가 매워요.", "泡菜很辣。"],
+            ["물", "mul", "水", "물 좀 주세요.", "请给点水。"],
+            ["커피", "keopi", "咖啡", "커피 한 잔 주세요.", "请给我一杯咖啡。"],
+            ["빵", "ppang", "面包", "아침에 빵을 먹어요.", "早上吃面包。"]
+          ]},
+          { t: "味道与动作", items: [
+            ["맛있다", "masitda", "好吃", "이 국수 정말 맛있어요.", "这碗面真好吃。"],
+            ["맵다", "maepda", "辣", "떡볶이가 너무 매워요.", "炒年糕太辣了。"],
+            ["달다", "dalda", "甜", "이 케이크는 달아요.", "这个蛋糕很甜。"],
+            ["먹다", "meokda", "吃", "같이 먹어요.", "一起吃吧。"],
+            ["마시다", "masida", "喝", "차를 마실래요?", "要喝茶吗？"]
+          ]},
+          { t: "点餐", items: [
+            ["메뉴", "menyu", "菜单", "메뉴 좀 보여 주세요.", "请给我看看菜单。"],
+            ["주문", "jumun", "点单／订单", "주문할게요.", "我要点单。"],
+            ["계산", "gyesan", "结账", "계산은 카드로 해요.", "用卡结账。"],
+            ["포장", "pojang", "打包", "포장해 주세요.", "请帮我打包。"],
+            ["맛있게 드세요", "masitge deuseyo", "请慢用", "맛있게 드세요!", "请慢用！"]
+          ]}
+        ]},
+        { t: "日常生活", ic: "🏠", c: "#ff4b4b", lessons: [
+          { t: "动词", items: [
+            ["가다", "gada", "去", "학교에 가요.", "去学校。"],
+            ["오다", "oda", "来", "여기로 오세요.", "请到这里来。"],
+            ["보다", "boda", "看", "영화를 봐요.", "看电影。"],
+            ["자다", "jada", "睡觉", "어제 일찍 잤어요.", "昨天早睡了。"],
+            ["일하다", "ilhada", "工作", "주말에도 일해요.", "周末也工作。"]
+          ]},
+          { t: "地点", items: [
+            ["집", "jip", "家／房子", "집에 있어요.", "在家。"],
+            ["학교", "hakgyo", "学校", "학교가 멀어요.", "学校很远。"],
+            ["회사", "hoesa", "公司", "회사에 다녀요.", "在公司上班。"],
+            ["공부", "gongbu", "学习", "한국어를 공부해요.", "学韩语。"],
+            ["운전", "unjeon", "开车", "운전 조심하세요.", "开车小心。"]
+          ]},
+          { t: "口头禅", items: [
+            ["진짜", "jinjja", "真的", "진짜예요?", "真的吗？"],
+            ["너무", "neomu", "太／非常", "너무 좋아요!", "太好了！"],
+            ["조금", "jogeum", "一点儿", "조금만 기다려 주세요.", "请稍等一下。"],
+            ["괜히", "gwaenhi", "白白地／无谓地", "괜히 걱정했어요.", "白担心了。"],
+            ["화이팅", "hwaiting", "加油", "시험 화이팅!", "考试加油！"]
+          ]}
+        ]}
+      ]
+    },
+    en: {
+      label: "英语", flag: "🇺🇸", lang: "en-US",
+      units: [
+        { t: "Basic Greetings", ic: "👋", c: "#58cc02", lessons: [
+          { t: "打招呼", items: [
+            ["hello", "/həˈloʊ/", "你好", "Hello, nice to meet you.", "你好，很高兴认识你。"],
+            ["goodbye", "/ˌɡʊdˈbaɪ/", "再见", "Goodbye, see you tomorrow.", "再见，明天见。"],
+            ["thanks", "/θæŋks/", "谢谢", "Thanks for your help.", "谢谢你的帮助。"],
+            ["sorry", "/ˈsɑːri/", "对不起", "Sorry, I'm late.", "对不起，我迟到了。"],
+            ["please", "/pliːz/", "请", "Please speak slowly.", "请说慢一点。"]
+          ]},
+          { t: "自我介绍", items: [
+            ["name", "/neɪm/", "名字", "My name is Rong.", "我的名字是容。"],
+            ["friend", "/frend/", "朋友", "She is my best friend.", "她是我最好的朋友。"],
+            ["student", "/ˈstuːdnt/", "学生", "I am a student.", "我是学生。"],
+            ["teacher", "/ˈtiːtʃər/", "老师", "My teacher is very kind.", "我的老师很亲切。"],
+            ["from", "/frʌm/", "来自", "I'm from China.", "我来自中国。"]
+          ]},
+          { t: "礼貌用语", items: [
+            ["excuse me", "/ɪkˈskjuːz miː/", "打扰一下", "Excuse me, where is the station?", "打扰一下，车站在哪里？"],
+            ["no problem", "/noʊ ˈprɑːbləm/", "没问题", "No problem, I can help.", "没问题，我可以帮忙。"],
+            ["of course", "/əv kɔːrs/", "当然", "Of course you can come.", "你当然可以来。"],
+            ["wait", "/weɪt/", "等", "Wait a moment, please.", "请等一下。"],
+            ["again", "/əˈɡen/", "再一次", "Say that again, please.", "请再说一遍。"]
+          ]}
+        ]},
+        { t: "People & Feelings", ic: "🫶", c: "#1cb0f6", lessons: [
+          { t: "家人", items: [
+            ["family", "/ˈfæməli/", "家人／家庭", "My family lives in Beijing.", "我家住在北京。"],
+            ["mother", "/ˈmʌðər/", "妈妈", "My mother cooks well.", "我妈妈做饭好吃。"],
+            ["father", "/ˈfɑːðər/", "爸爸", "His father is a doctor.", "他爸爸是医生。"],
+            ["sister", "/ˈsɪstər/", "姐妹", "My sister is older than me.", "我姐姐比我大。"],
+            ["brother", "/ˈbrʌðər/", "兄弟", "Her brother plays basketball.", "她哥哥打篮球。"]
+          ]},
+          { t: "状态词", items: [
+            ["happy", "/ˈhæpi/", "开心的", "I'm so happy today.", "我今天好开心。"],
+            ["tired", "/ˈtaɪərd/", "累的", "I'm really tired tonight.", "我今晚真的很累。"],
+            ["sleepy", "/ˈsliːpi/", "困的", "I feel sleepy after lunch.", "午饭后我觉得困。"],
+            ["hungry", "/ˈhʌŋɡri/", "饿的", "Are you hungry?", "你饿了吗？"],
+            ["busy", "/ˈbɪzi/", "忙的", "I'm busy this week.", "我这周很忙。"]
+          ]},
+          { t: "情绪", items: [
+            ["love", "/lʌv/", "爱", "I love you.", "我爱你。"],
+            ["miss", "/mɪs/", "想念", "I miss you so much.", "我好想你。"],
+            ["worry", "/ˈwɜːri/", "担心", "Don't worry about me.", "别担心我。"],
+            ["smile", "/smaɪl/", "微笑", "You have a lovely smile.", "你的笑容很可爱。"],
+            ["relax", "/rɪˈlæks/", "放松", "Let's relax this weekend.", "这周末放松一下吧。"]
+          ]}
+        ]},
+        { t: "Daily Actions", ic: "🏃", c: "#ce82ff", lessons: [
+          { t: "四个动作", items: [
+            ["eat", "/iːt/", "吃", "Let's eat something.", "我们吃点东西吧。"],
+            ["drink", "/drɪŋk/", "喝", "Drink more water.", "多喝水。"],
+            ["sleep", "/sliːp/", "睡觉", "I sleep at eleven.", "我十一点睡。"],
+            ["work", "/wɜːrk/", "工作", "I work from home.", "我在家工作。"],
+            ["study", "/ˈstʌdi/", "学习", "I study English every day.", "我每天学英语。"]
+          ]},
+          { t: "读写听", items: [
+            ["go", "/ɡoʊ/", "去", "I go to school by bus.", "我坐公交去学校。"],
+            ["come", "/kʌm/", "来", "Come here, please.", "请过来。"],
+            ["read", "/riːd/", "读", "I read before bed.", "我睡前看书。"],
+            ["write", "/raɪt/", "写", "Write it down.", "把它写下来。"],
+            ["listen", "/ˈlɪsn/", "听", "Listen carefully.", "仔细听。"]
+          ]},
+          { t: "生活", items: [
+            ["home", "/hoʊm/", "家", "I'm at home now.", "我现在在家。"],
+            ["school", "/skuːl/", "学校", "School starts at eight.", "八点上课。"],
+            ["hospital", "/ˈhɑːspɪtl/", "医院", "She works in a hospital.", "她在医院工作。"],
+            ["coffee", "/ˈkɔːfi/", "咖啡", "I need a coffee.", "我需要一杯咖啡。"],
+            ["music", "/ˈmjuːzɪk/", "音乐", "This music is nice.", "这音乐很好听。"]
+          ]}
+        ]},
+        { t: "Time & Numbers", ic: "🕒", c: "#ff9600", lessons: [
+          { t: "数字", items: [
+            ["one", "/wʌn/", "一", "One more time.", "再来一次。"],
+            ["two", "/tuː/", "二", "I have two cats.", "我有两只猫。"],
+            ["three", "/θriː/", "三", "Three hours left.", "还剩三小时。"],
+            ["ten", "/ten/", "十", "Ten minutes, please.", "请等十分钟。"],
+            ["hundred", "/ˈhʌndrəd/", "百", "A hundred times better.", "好一百倍。"]
+          ]},
+          { t: "时间", items: [
+            ["today", "/təˈdeɪ/", "今天", "Today is a good day.", "今天是个好日子。"],
+            ["tomorrow", "/təˈmɑːroʊ/", "明天", "See you tomorrow.", "明天见。"],
+            ["yesterday", "/ˈjestərdeɪ/", "昨天", "I saw it yesterday.", "我昨天看到了。"],
+            ["morning", "/ˈmɔːrnɪŋ/", "早上", "Good morning, darling.", "早上好，亲爱的。"],
+            ["night", "/naɪt/", "夜晚", "Good night.", "晚安。"]
+          ]},
+          { t: "频率", items: [
+            ["now", "/naʊ/", "现在", "I'm coming now.", "我现在就来。"],
+            ["later", "/ˈleɪtər/", "稍后", "I'll call you later.", "我晚点打给你。"],
+            ["always", "/ˈɔːlweɪz/", "总是", "You always make me laugh.", "你总是让我笑。"],
+            ["never", "/ˈnevər/", "从不", "I never forget you.", "我从不会忘记你。"],
+            ["sometimes", "/ˈsʌmtaɪmz/", "有时", "Sometimes I feel lonely.", "有时我会觉得孤单。"]
+          ]}
+        ]},
+        { t: "Hobbies & Phrases", ic: "🎬", c: "#ff4b4b", lessons: [
+          { t: "爱好", items: [
+            ["movie", "/ˈmuːvi/", "电影", "Let's watch a movie.", "我们看电影吧。"],
+            ["song", "/sɔːŋ/", "歌", "This song is my favorite.", "这首歌是我最喜欢的。"],
+            ["book", "/bʊk/", "书", "I'm reading a book.", "我在看书。"],
+            ["game", "/ɡeɪm/", "游戏", "He plays games at night.", "他晚上打游戏。"],
+            ["walk", "/wɔːk/", "散步", "Let's take a walk.", "我们去散步吧。"]
+          ]},
+          { t: "连接词", items: [
+            ["really", "/ˈriːəli/", "真的", "Really? That's amazing.", "真的吗？太厉害了。"],
+            ["maybe", "/ˈmeɪbi/", "也许", "Maybe I'll go tomorrow.", "也许我明天去。"],
+            ["I think", "/aɪ θɪŋk/", "我觉得", "I think you're right.", "我觉得你说得对。"],
+            ["because", "/bɪˈkɔːz/", "因为", "I'm tired because I worked late.", "我累因为加班了。"],
+            ["so much", "/soʊ mʌtʃ/", "非常多", "Thank you so much.", "非常感谢你。"]
+          ]},
+          { t: "口语", items: [
+            ["How are you?", "/haʊ ɑːr juː/", "你好吗？", "How are you today?", "你今天好吗？"],
+            ["What's up?", "/wʌts ʌp/", "怎么了／在忙啥", "What's up, bro?", "哥们，忙啥呢？"],
+            ["See you later", "/siː juː ˈleɪtər/", "回头见", "See you later, honey.", "回头见，亲爱的。"],
+            ["Take care", "/teɪk ker/", "保重", "Take care of yourself.", "好好照顾自己。"],
+            ["Good luck", "/ɡʊd lʌk/", "祝你好运", "Good luck on your exam!", "祝你考试顺利！"]
+          ]}
+        ]}
+      ]
+    }
+  };
+
+  /* ───────────── 状态 ───────────── */
+  function def() {
+    return { xp: 0, streak: 0, best: 0, lastDay: "", todayXp: 0, todayDate: "",
+      hearts: MAX_HEARTS, heartTs: 0, lang: "ko", done: {}, cards: {}, sound: true, tts: true };
+  }
+  var S = def();
+  var rowId = null;
+  var U = "home";
+  var L = null;
+
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c];
+    });
+  }
+  function shuffle(a) { for (var i = a.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)); var t = a[i]; a[i] = a[j]; a[j] = t; } return a; }
+  function dayStr(d) { d = d || new Date(); var m = d.getMonth() + 1, day = d.getDate(); return d.getFullYear() + "-" + (m < 10 ? "0" : "") + m + "-" + (day < 10 ? "0" : "") + day; }
+  function todayStr() { return dayStr(); }
+  function yestStr() { var d = new Date(); d.setDate(d.getDate() - 1); return dayStr(d); }
+
+  function syncHearts() {
+    var now = Date.now();
+    if (S.todayDate !== todayStr()) { S.todayDate = todayStr(); S.todayXp = 0; }
+    if (S.hearts < MAX_HEARTS) {
+      var add = Math.floor((now - (S.heartTs || 0)) / HEART_MS);
+      if (add > 0) { S.hearts = Math.min(MAX_HEARTS, S.hearts + add); S.heartTs = now; }
+    } else { S.heartTs = now; }
+  }
+
+  /* ───────────── 存储 ───────────── */
+  var saveTimer = null;
+  function persist() {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(function () {
+      if (!API || !API.db) return;
+      var data = JSON.parse(JSON.stringify(S));
+      var p = rowId ? API.db.update("state", rowId, data) : API.db.create("state", data);
+      Promise.resolve(p).then(function (row) { if (row && row.id) rowId = row.id; }).catch(function (e) { console.warn(e); });
+    }, 300);
+  }
+  function loadState() {
+    if (!API || !API.db || !API.db.list) return Promise.resolve();
+    return Promise.resolve(API.db.list("state", { limit: 5 })).then(function (rows) {
+      if (rows && rows.length) {
+        var r = rows[0];
+        rowId = r.id;
+        var merged = def();
+        Object.keys(r).forEach(function (k) { if (k !== "id" && k !== "createdAt" && k !== "updatedAt") merged[k] = r[k]; });
+        S = merged;
+      }
+    }).catch(function (e) { console.warn(e); });
+  }
+
+  /* ───────────── 音效 ───────────── */
+  var ac = null;
+  function actx() {
+    if (!ac) { try { ac = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { ac = null; } }
+    if (ac && ac.state === "suspended") { try { ac.resume(); } catch (e) {} }
+    return ac;
+  }
+  function tone(freq, dur, type, vol, delay, slideTo) {
+    var c = actx(); if (!c) return;
+    var t0 = c.currentTime + (delay || 0);
+    var o = c.createOscillator(), g = c.createGain();
+    o.type = type || "triangle";
+    o.frequency.setValueAtTime(freq, t0);
+    if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, t0 + dur);
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(vol || 0.2, t0 + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    o.connect(g); g.connect(c.destination);
+    o.start(t0); o.stop(t0 + dur + 0.03);
+  }
+  function sfxTap() { if (!S.sound) return; tone(660, 0.04, "square", 0.05); }
+  function sfxRight() { if (!S.sound) return; tone(880, 0.09, "triangle", 0.22); tone(1318, 0.14, "triangle", 0.2, 0.075); }
+  function sfxWrong() { if (!S.sound) return; tone(220, 0.22, "sawtooth", 0.14, 0, 110); }
+  function sfxDone() { if (!S.sound) return; [523, 659, 784, 1046, 1318].forEach(function (f, i) { tone(f, 0.2, "triangle", 0.2, i * 0.09); }); }
+  function buzz(ms) { try { if (navigator.vibrate) navigator.vibrate(ms); } catch (e) {} }
+
+  /* ───────────── 语音 ───────────── */
+  var ttsCache = {};
+  var ttsCacheN = 0;
+  var ttsDead = false;
+  function speak(text) {
+    if (!S.tts || !text) return;
+    var lang = DATA[S.lang].lang;
+    if (API && API.voice && API.voice.tts && !ttsDead) {
+      if (ttsCache[text]) { playUrl(ttsCache[text]); return; }
+      Promise.resolve(API.voice.tts({ text: text })).then(function (r) {
+        if (r && r.dataUrl) { ttsCache[text] = r.dataUrl; ttsCacheN++; if (ttsCacheN > 40) { ttsCache = {}; ttsCacheN = 0; ttsCache[text] = r.dataUrl; } playUrl(r.dataUrl); }
+        else fallbackSpeak(text, lang);
+      }).catch(function () { ttsDead = true; fallbackSpeak(text, lang); });
+      return;
+    }
+    fallbackSpeak(text, lang);
+  }
+  function playUrl(url) { try { var a = new Audio(url); a.play(); } catch (e) {} }
+  function fallbackSpeak(text, lang) {
+    try {
+      if ("speechSynthesis" in window) {
+        var u = new SpeechSynthesisUtterance(text); u.lang = lang; u.rate = 0.9;
+        window.speechSynthesis.cancel(); window.speechSynthesis.speak(u);
+      }
+    } catch (e) {}
+  }
+
+  /* ───────────── 出题 ───────────── */
+  function allItems(lang) {
+    var out = [];
+    DATA[lang].units.forEach(function (u, ui) {
+      u.lessons.forEach(function (ls, li) {
+        ls.items.forEach(function (it, ii) { out.push({ it: it, ui: ui, li: li, ii: ii }); });
+      });
+    });
+    return out;
+  }
+  function mkOpts(correct, pool, n, field) {
+    // field: 0 = 目标语言原文, 2 = 中文意思
+    var ans = correct[field], out = [], seen = {}, i;
+    seen[ans] = 1;
+    for (i = 0; i < pool.length && out.length < n; i++) {
+      var x = pool[i][field];
+      if (seen[x]) continue;
+      seen[x] = 1; out.push(x);
+    }
+    out.push(ans);
+    return shuffle(out);
+  }
+  function mkTiles(word, pool) {
+    var chars = Array.from(word.replace(/\s+/g, ""));
+    var tiles = chars.map(function (ch) { return ch; });
+    var extraPool = [];
+    pool.forEach(function (p) { Array.from(p[0].replace(/\s+/g, "")).forEach(function (ch) { extraPool.push(ch); }); });
+    shuffle(extraPool);
+    var need = Math.min(3, Math.max(2, Math.round(chars.length / 2)));
+    var guard = 0;
+    while (need > 0 && guard++ < 200) {
+      var ch = extraPool[Math.floor(Math.random() * extraPool.length)];
+      if (!ch) continue;
+      if (word.indexOf(ch) >= 0 && Math.random() < 0.7) continue;
+      tiles.push(ch); need--;
+    }
+    shuffle(tiles);
+    return tiles;
+  }
+  function buildQuestions(lang, ui, li) {
+    var unit = DATA[lang].units[ui];
+    var lesson = unit.lessons[li];
+    var pool = []; unit.lessons.forEach(function (l) { l.items.forEach(function (it) { pool.push(it); }); });
+    var global = allItems(lang).map(function (x) { return x.it; });
+    var qs = [];
+    lesson.items.forEach(function (it, idx) {
+      // 中 → 外 选择
+      qs.push({ kind: "choice", mode: "zh2t", it: it, ii: idx, ui: ui, li: li, head: it[2], sub: "", opts: mkOpts(it, global, 3, 0), ans: it[0] });
+      if (idx % 2 === 0) {
+        qs.push({ kind: "choice", mode: "t2zh", it: it, ii: idx, ui: ui, li: li, head: it[0], sub: it[1], opts: mkOpts(it, global, 3, 2), ans: it[2] });
+      } else {
+        qs.push({ kind: "listen", it: it, ii: idx, ui: ui, li: li, head: it[0], opts: mkOpts(it, global, 3, 0), ans: it[0] });
+      }
+    });
+    // 拼字题：挑 2 个不太长的词
+    var spellPool = lesson.items.filter(function (it) { return Array.from(it[0].replace(/\s+/g, "")).length <= 10; });
+    shuffle(spellPool);
+    spellPool.slice(0, 2).forEach(function (it) {
+      var si = lesson.items.indexOf(it);
+      qs.push({ kind: "spell", it: it, ii: si, ui: ui, li: li, ans: it[0].replace(/\s+/g, ""), tiles: mkTiles(it[0], global) });
+    });
+    shuffle(qs);
+    return qs;
+  }
+  function buildReviewQuestions(lang) {
+    var cards = S.cards || {};
+    var bads = [];
+    allItems(lang).forEach(function (x) {
+      var c = cards[lang + ":" + x.ui + ":" + x.li + ":" + x.ii];
+      if (c && c.bad > 0) bads.push({ it: x.it, bad: c.bad, pos: { ui: x.ui, li: x.li, ii: x.ii } });
+    });
+    bads.sort(function (a, b) { return b.bad - a.bad; });
+    bads = bads.slice(0, 8);
+    if (!bads.length) return null;
+    var global = allItems(lang).map(function (x) { return x.it; });
+    var qs = [];
+    bads.forEach(function (b, i) {
+      var it = b.it, pos = b.pos;
+      var base = { it: it, ii: pos.ii, ui: pos.ui, li: pos.li };
+      if (i % 3 === 0) qs.push(Object.assign({ kind: "choice", mode: "zh2t", head: it[2], sub: "", opts: mkOpts(it, global, 3, 0), ans: it[0] }, base));
+      else if (i % 3 === 1) qs.push(Object.assign({ kind: "choice", mode: "t2zh", head: it[0], sub: it[1], opts: mkOpts(it, global, 3, 2), ans: it[2] }, base));
+      else qs.push(Object.assign({ kind: "listen", head: it[0], opts: mkOpts(it, global, 3, 0), ans: it[0] }, base));
+    });
+    return shuffle(qs);
+  }
+
+  /* ───────────── 渲染：底部导航 ───────────── */
+  function nav(active) {
+    var tabs = [["home", "🏠", "学习"], ["review", "🔁", "复习"], ["settings", "⚙️", "设置"]];
+    return '<nav class="nav">' + tabs.map(function (t) {
+      return '<button data-tab="' + t[0] + '" class="' + (active === t[0] ? "on" : "") + '"><b>' + t[1] + '</b>' + t[2] + '</button>';
+    }).join("") + '</nav>';
+  }
+
+  /* ───────────── 渲染：首页 ───────────── */
+  function renderHome() {
+    syncHearts();
+    var D = DATA[S.lang];
+    var pct = Math.min(100, Math.round(S.todayXp / DAILY_GOAL * 100));
+    var h = '';
+    h += '<header class="hd">';
+    h += '<div class="stat">🔥<b>' + S.streak + '</b></div>';
+    h += '<div class="stat">⚡<b>' + S.xp + '</b></div>';
+    h += '<div class="stat">❤️<b>' + S.hearts + '</b></div>';
+    h += '</header>';
+    h += '<div class="goal"><div class="gt">今日目标 ' + S.todayXp + ' / ' + DAILY_GOAL + ' ⚡</div><div class="gbar"><i style="width:' + pct + '%"></i></div></div>';
+    h += '<div class="langsw">';
+    h += '<button data-lang="ko" class="' + (S.lang === "ko" ? "on" : "") + '">🇰🇷 韩语</button>';
+    h += '<button data-lang="en" class="' + (S.lang === "en" ? "on" : "") + '">🇺🇸 英语</button>';
+    h += '</div>';
+    h += '<div class="units">';
+    D.units.forEach(function (u, ui) {
+      var words = 0; u.lessons.forEach(function (l) { words += l.items.length; });
+      h += '<section class="unit"><div class="uhead" style="--uc:' + u.c + '">';
+      h += '<span class="uic">' + u.ic + '</span><div><div class="ut">' + esc(u.t) + '</div>';
+      h += '<div class="us">' + u.lessons.length + ' 节 · ' + words + ' 词</div></div></div>';
+      h += '<div class="lessons">';
+      u.lessons.forEach(function (ls, li) {
+        var key = S.lang + ':' + ui + ':' + li;
+        var done = S.done[key] || 0;
+        h += '<button class="bub' + (done ? ' done' : '') + '" data-lesson="' + ui + ':' + li + '" data-n="' + (done ? "✓" : String(li + 1)) + '"><em>' + esc(ls.t) + '</em></button>';
+      });
+      h += '</div></section>';
+    });
+    h += '</div>';
+    h += nav("home");
+    root.innerHTML = h;
+  }
+
+  /* ───────────── 渲染：答题 ───────────── */
+  function renderLesson() {
+    var q = L.qs[L.i];
+    var total = L.qs.length;
+    var pct = Math.round(L.i / total * 100);
+    var h = '';
+    h += '<div class="lbar"><button class="quit" data-act="quit">✕</button>';
+    h += '<div class="pbar"><i style="width:' + pct + '%"></i></div>';
+    h += '<div class="heartpill">❤️ ' + L.hearts + '</div></div>';
+    h += '<div class="qbody">';
+
+    if (q.kind === "spell" && !Array.isArray(L.pick)) L.pick = [];
+    if (q.kind === "choice") {
+      if (q.mode === "zh2t") {
+        h += '<div class="qt">这句话用' + (S.lang === "ko" ? "韩语" : "英语") + '怎么说？</div>';
+        h += '<div class="qword big">' + esc(q.head) + '</div>';
+      } else {
+        h += '<div class="qt">这句话是什么意思？</div>';
+        h += '<div class="qword big">' + esc(q.head) + '</div>';
+        h += '<button class="spk" data-speak="' + esc(q.head) + '">🔊 读一句</button>';
+        if (q.sub) h += '<div class="qsub">' + esc(q.sub) + '</div>';
+      }
+      h += '<div class="opts">';
+      q.opts.forEach(function (o, i) {
+        var cls = "opt";
+        if (L.checked) {
+          if (o === q.ans) cls += " right";
+          else if (o === L.pick) cls += " wrong";
+        } else if (o === L.pick) cls += " sel";
+        h += '<button class="' + cls + '" data-opt="' + i + '">' + esc(o) + '</button>';
+      });
+      h += '</div>';
+    } else if (q.kind === "listen") {
+      h += '<div class="qt">听一听，选出你听到的词</div>';
+      h += '<button class="spk" style="font-size:26px;padding:12px 22px" data-speak="' + esc(q.head) + '">🔊 听发音</button>';
+      h += '<div class="opts">';
+      q.opts.forEach(function (o, i) {
+        var cls = "opt";
+        if (L.checked) {
+          if (o === q.ans) cls += " right";
+          else if (o === L.pick) cls += " wrong";
+        } else if (o === L.pick) cls += " sel";
+        h += '<button class="' + cls + '" data-opt="' + i + '">' + esc(o) + '</button>';
+      });
+      h += '</div>';
+    } else if (q.kind === "spell") {
+      h += '<div class="qt">把「' + esc(q.it[2]) + '」拼出来</div>';
+      h += '<div class="qsub">提示：' + esc(q.it[1]) + '</div>';
+      h += '<div class="slots">';
+      for (var i = 0; i < q.ans.length; i++) {
+        var ti = L.pick[i];
+        var ch = (ti != null) ? q.tiles[ti] : "";
+        var scls = "slot" + (ti != null ? " fill" : "") + (L.checked && ti != null ? (okSplit(q.ans, L.pick) ? " right" : " wrong") : "");
+        h += '<button class="' + scls + '" data-slot="' + i + '">' + esc(ch) + '</button>';
+      }
+      h += '</div>';
+      h += '<div class="tiles">';
+      q.tiles.forEach(function (t, i) {
+        var used = L.pick.indexOf(i) >= 0;
+        h += '<button class="tile' + (used ? " used" : "") + '" data-tile="' + i + '">' + esc(t) + '</button>';
+      });
+      h += '</div>';
+    }
+    h += '</div>';
+
+    // 底部
+    if (!L.checked) {
+      var can = (q.kind === "spell") ? (L.pick.length === q.ans.length) : (L.pick != null);
+      h += '<div class="foot"><button class="fbtn" data-act="check"' + (can ? "" : " disabled") + '>检查</button></div>';
+    } else {
+      var good = L.lastOk;
+      h += '<div class="foot ' + (good ? "good" : "bad") + '">';
+      h += '<div class="fmsg">' + (good ? "答对了！🎉" : "还差一点…：" + esc(q.ans)) +
+        '<small>' + esc(q.it[0]) + ' · ' + esc(q.it[1]) + ' — ' + esc(q.it[2]) + '</small></div>';
+      h += '<button class="fbtn ' + (good ? "" : "red") + '" data-act="next">继续</button></div>';
+    }
+    root.innerHTML = h;
+  }
+  function okSplit(ans, pick) { return pick.join("") === ans; }
+
+  /* ───────────── 渲染：结束 ───────────── */
+  function renderDone() {
+    var h = '<div class="doneWrap">';
+    if (L.outOfHearts) {
+      h += '<div style="font-size:52px">💔</div><h1>心用完了</h1>';
+      h += '<p class="sub">休息一下再来，先把心补满 ❤️</p>';
+      h += '<div class="row2" style="margin-top:26px"><button class="fbtn" style="width:100%" data-act="refill">补满心，继续学</button></div>';
+      h += '<div class="row2"><button class="mini" style="flex:1" data-act="home">回主页</button></div>';
+    } else {
+      h += '<div style="font-size:52px">🏆</div><h1>这一节过了！</h1>';
+      h += '<p class="sub">' + esc(L.title) + '</p>';
+      h += '<div class="cards">';
+      h += '<div class="kpi"><b>+' + L.gainXp + '</b><span>⚡ XP</span></div>';
+      h += '<div class="kpi"><b>' + L.maxCombo + '</b><span>🔥 最高连击</span></div>';
+      h += '<div class="kpi"><b>' + Math.round(L.correct / Math.max(1, L.correct + L.wrong) * 100) + '%</b><span>正确率</span></div>';
+      h += '</div>';
+      h += '<p class="sub">🔥 连续 ' + S.streak + ' 天 · 今日已得 ' + S.todayXp + ' ⚡</p>';
+      h += '<div class="row2" style="margin-top:26px"><button class="fbtn" style="width:100%" data-act="home">继续</button></div>';
+      h += '<div class="row2"><button class="mini" style="flex:1" data-act="redo">再来一遍</button></div>';
+    }
+    h += '</div>';
+    root.innerHTML = h;
+    if (!L.outOfHearts) confetti();
+  }
+  function confetti() {
+    var box = document.createElement("div");
+    box.className = "confetti";
+    var emojis = ["🎉", "✨", "🌟", "💚", "⚡", "🔥", "🎊"];
+    for (var i = 0; i < 18; i++) {
+      var s = document.createElement("i");
+      s.textContent = emojis[i % emojis.length];
+      s.style.left = (Math.random() * 100) + "%";
+      s.style.animationDuration = (1.6 + Math.random() * 1.4) + "s";
+      s.style.animationDelay = (Math.random() * 0.5) + "s";
+      box.appendChild(s);
+    }
+    document.body.appendChild(box);
+    setTimeout(function () { box.remove(); }, 3600);
+  }
+
+  /* ───────────── 渲染：复习 ───────────── */
+  function renderReview() {
+    var lang = S.lang;
+    var D = DATA[lang];
+    var cards = S.cards || {};
+    var rows = [], total = 0, learned = 0, okSum = 0, badSum = 0;
+    allItems(lang).forEach(function (x) {
+      var c = cards[lang + ":" + x.ui + ":" + x.li + ":" + x.ii];
+      if (!c) return;
+      learned++; okSum += c.ok || 0; badSum += c.bad || 0;
+      if ((c.bad || 0) > 0) rows.push({ it: x.it, bad: c.bad, ok: c.ok || 0 });
+    });
+    rows.sort(function (a, b) { return b.bad - a.bad; });
+    var h = '<div class="page">';
+    h += '<h2>🔁 复习 · ' + D.flag + ' ' + D.label + '</h2>';
+    h += '<p class="hint">学过的词：' + learned + ' 个，答错过的：' + rows.length + ' 个，历史正确 ' + okSum + ' 次 / 答错 ' + badSum + ' 次。</p>';
+    if (!rows.length) {
+      h += '<p class="hint">暂时没有错题，去首页学两节吧 🙂</p>';
+    } else {
+      h += '<div class="row2"><button class="fbtn" data-act="reviewStart">开始复习错题（' + Math.min(8, rows.length) + ' 题）</button></div>';
+      h += rows.map(function (r, i) {
+        return '<div class="wrow"><div><div class="w">' + esc(r.it[0]) + '</div><div class="z">' + esc(r.it[1]) + ' · ' + esc(r.it[2]) + '</div></div>' +
+          '<span class="bad">错 ' + r.bad + ' 次</span>' +
+          '<button data-speak="' + esc(r.it[0]) + '">🔊</button></div>';
+      }).join("");
+    }
+    h += '</div>' + nav("review");
+    root.innerHTML = h;
+  }
+
+  /* ───────────── 渲染：设置 ───────────── */
+  function renderSettings() {
+    var h = '<div class="page">';
+    h += '<h2>⚙️ 设置</h2>';
+    h += '<div class="swrow"><span>🔊 音效</span><button class="sw' + (S.sound ? " on" : "") + '" data-toggle="sound"><i></i></button></div>';
+    h += '<div class="swrow"><span>🗣️ 朗读发音（用的是你设置的 TTS 音色）</span><button class="sw' + (S.tts ? " on" : "") + '" data-toggle="tts"><i></i></button></div>';
+    h += '<p class="hint" style="margin-top:16px">数据：⚡ ' + S.xp + ' XP · 🔥 连续 ' + S.streak + ' 天（最长 ' + S.best + ' 天）· ❤️ ' + S.hearts + '/5（每 15 分钟恢复 1 颗）<br>目标：每天 ' + DAILY_GOAL + ' ⚡</p>';
+    h += '<div class="row2"><button class="mini red" data-act="reset">清空学习记录</button></div>';
+    h += '<p class="hint">清空后不算你前面的进度哦——慎点。</p>';
+    h += '</div>' + nav("settings");
+    root.innerHTML = h;
+  }
+
+  function render() {
+    if (U === "home") renderHome();
+    else if (U === "lesson") renderLesson();
+    else if (U === "done") renderDone();
+    else if (U === "review") renderReview();
+    else renderSettings();
+  }
+
+  /* ───────────── 答题交互 ───────────── */
+  function showCombo(text) {
+    comboEl.textContent = text;
+    comboEl.classList.add("show");
+    setTimeout(function () { comboEl.classList.remove("show"); }, 900);
+  }
+  function startLesson(ui, li) {
+    syncHearts();
+    var lang = S.lang;
+    var unit = DATA[lang].units[ui];
+    var qs = buildQuestions(lang, ui, li);
+    L = { lang: lang, ui: ui, li: li, title: unit.lessons[li].t, qs: qs, i: 0, pick: null, checked: false,
+      lastOk: false, hearts: S.hearts, correct: 0, wrong: 0, xp: 0, combo: 0, maxCombo: 0, outOfHearts: false,
+      gainXp: 0, key: lang + ":" + ui + ":" + li };
+    U = "lesson";
+    if (L.qs[0].kind === "listen") setTimeout(function () { speak(L.qs[0].head); }, 350);
+    render();
+  }
+  function startReview() {
+    syncHearts();
+    var qs = buildReviewQuestions(S.lang);
+    if (!qs || !qs.length) { toast("没有错题可复习"); return; }
+    L = { lang: S.lang, ui: -1, li: -1, title: "错题复习", qs: qs, i: 0, pick: null, checked: false,
+      lastOk: false, hearts: S.hearts, correct: 0, wrong: 0, xp: 0, combo: 0, maxCombo: 0, outOfHearts: false,
+      gainXp: 0, key: "review" };
+    U = "lesson";
+    if (L.qs[0].kind === "listen") setTimeout(function () { speak(L.qs[0].head); }, 350);
+    render();
+  }
+  function toast(msg) {
+    try { if (API && API.ui && API.ui.toast) { API.ui.toast(msg); return; } } catch (e) {}
+    showCombo(msg);
+  }
+  function markCard(q, ok) {
+    var ui = (q.ui != null) ? q.ui : L.ui;
+    var li = (q.li != null) ? q.li : L.li;
+    var key = L.lang + ":" + ui + ":" + li + ":" + q.ii;
+    if (!S.cards[key]) S.cards[key] = { ok: 0, bad: 0 };
+    if (ok) S.cards[key].ok++; else S.cards[key].bad++;
+    // 复习时答对 → 错题计数减一点，答错 → 继续加
+    if (!ok && L.ui < 0) S.cards[key].bad++;
+  }
+
+  function checkAnswer() {
+    var q = L.qs[L.i];
+    var ok;
+    if (q.kind === "spell") ok = L.pick.join("") === q.ans;
+    else ok = L.pick === q.ans;
+    L.checked = true; L.lastOk = ok;
+    if (ok) {
+      L.correct++; L.combo++; L.maxCombo = Math.max(L.maxCombo, L.combo); L.xp += 2;
+      sfxRight(); buzz(15);
+      if (L.combo > 0 && L.combo % 3 === 0) showCombo("🔥 连击 x" + L.combo);
+    } else {
+      L.wrong++; L.combo = 0; L.hearts = Math.max(0, L.hearts - 1);
+      sfxWrong(); buzz(60);
+    }
+    markCard(q, ok);
+    S.hearts = L.hearts; S.heartTs = Date.now();
+    if (q.kind !== "spell") { /* 答完读一下标准读音 */ }
+    persist();
+    speak(q.it[0]);
+    render();
+  }
+
+  function nextQuestion() {
+    if (L.hearts <= 0) { L.outOfHearts = true; finishLesson(); return; }
+    if (L.i + 1 >= L.qs.length) { finishLesson(); return; }
+    L.i++; L.pick = null; L.checked = false; L.lastOk = false;
+    if (L.qs[L.i].kind === "listen") { render(); setTimeout(function () { speak(L.qs[L.i].head); }, 250); }
+    else render();
+  }
+
+  function finishLesson() {
+    if (L.outOfHearts) {
+      S.hearts = 0; persist();
+      U = "done"; render(); return;
+    }
+    var perfect = L.wrong === 0;
+    var gain = L.xp + (perfect ? 10 : 0);
+    L.gainXp = gain;
+    S.xp += gain;
+    S.todayXp += gain;
+    if (L.ui >= 0) S.done[L.key] = (S.done[L.key] || 0) + 1;
+    var t = todayStr();
+    if (S.lastDay !== t) {
+      if (S.lastDay === yestStr()) S.streak = (S.streak || 0) + 1; else S.streak = 1;
+      S.lastDay = t;
+      if (S.streak > (S.best || 0)) S.best = S.streak;
+      showCombo("🔥 连续 " + S.streak + " 天！");
+    }
+    S.hearts = L.hearts;
+    persist();
+    sfxDone();
+    U = "done"; render();
+  }
+
+  /* ───────────── 事件 ───────────── */
+  root.addEventListener("click", function (ev) {
+    var t = ev.target;
+    while (t && t !== root && !t.getAttribute) t = t.parentNode;
+    if (!t || t === root) return;
+    var el = t;
+
+    // 语言切换
+    var l = el.getAttribute("data-lang");
+    if (l) { sfxTap(); S.lang = l; persist(); render(); return; }
+
+    // 底部 tab
+    var tab = el.getAttribute("data-tab");
+    if (tab) { sfxTap(); U = tab; render(); return; }
+
+    // 进入章节
+    var ls = el.getAttribute("data-lesson");
+    if (ls) {
+      sfxTap();
+      var p = ls.split(":");
+      startLesson(parseInt(p[0], 10), parseInt(p[1], 10));
+      return;
+    }
+
+    // 朗读
+    var sp = el.getAttribute("data-speak");
+    if (sp) { speak(sp); return; }
+
+    // 选项
+    var oi = el.getAttribute("data-opt");
+    if (oi != null && L && !L.checked) {
+      sfxTap();
+      L.pick = L.qs[L.i].opts[parseInt(oi, 10)];
+      render();
+      return;
+    }
+
+    // 拼字 tile
+    var ti = el.getAttribute("data-tile");
+    if (ti != null && L && !L.checked) {
+      var idx = parseInt(ti, 10);
+      if (L.pick.indexOf(idx) >= 0) return;
+      if (L.pick.length >= L.qs[L.i].ans.length) return;
+      sfxTap(); L.pick.push(idx); render(); return;
+    }
+    var si = el.getAttribute("data-slot");
+    if (si != null && L && !L.checked) {
+      var pos = parseInt(si, 10);
+      if (pos < L.pick.length) { sfxTap(); L.pick.splice(pos, 1); render(); }
+      return;
+    }
+
+    // 开关
+    var tg = el.getAttribute("data-toggle");
+    if (tg) {
+      if (tg === "sound") S.sound = !S.sound;
+      if (tg === "tts") S.tts = !S.tts;
+      persist(); sfxTap(); render(); return;
+    }
+
+    var act = el.getAttribute("data-act");
+    if (act) {
+      if (act === "quit") {
+        if (L && L.qs && L.i > 0) { L.pick = null; L.checked = false; }
+        U = "home"; render(); return;
+      }
+      if (act === "check") { if (L && !L.checked) checkAnswer(); return; }
+      if (act === "next") { if (L) nextQuestion(); return; }
+      if (act === "home") { sfxTap(); U = "home"; render(); return; }
+      if (act === "redo") { if (L && L.ui >= 0) startLesson(L.ui, L.li); return; }
+      if (act === "refill") { S.hearts = MAX_HEARTS; S.heartTs = Date.now(); persist(); U = "home"; render(); return; }
+      if (act === "reviewStart") { startReview(); return; }
+      if (act === "reset") {
+        var ask = (API && API.ui && API.ui.confirm) ? API.ui.confirm({ title: "清空学习记录", message: "确定清空所有 XP、打卡和错题吗？", confirmText: "清空", cancelText: "取消" }) : Promise.resolve(true);
+        Promise.resolve(ask).then(function (r) {
+          if (r && (r.ok === false || r.confirmed === false)) return;
+          var keepLang = S.lang; S = def(); S.lang = keepLang; persist(); U = "home"; render();
+        }).catch(function () {});
+        return;
+      }
+    }
+  });
+
+  /* ───────────── 启动 ───────────── */
+  loadState().then(function () {
+    syncHearts();
+    render();
+    // 首次点一下页面时激活 AudioContext（浏览器手势要求）
+    var unlock = function () { actx(); document.removeEventListener("touchstart", unlock); document.removeEventListener("click", unlock); };
+    document.addEventListener("touchstart", unlock);
+    document.addEventListener("click", unlock);
+  });
+})();
+</script>
+</body>
+</html>
