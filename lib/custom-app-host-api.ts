@@ -1,6 +1,9 @@
 "use client";
 
 import type { CustomAppPermission, CustomAppPromptProfile, InstalledCustomApp } from "./custom-app-types";
+import { DB as LifeRecordDB } from "./life-record/db";
+import { lifeToday as lifeRecordToday } from "./life-record/lifeRecords";
+import type { LifeRecord, LifeRecordSettings, CustomLifeTracker } from "./life-record/types";
 import {
   appendCustomAppTimelineEntry,
   deleteCustomAppTimelineEntries,
@@ -122,6 +125,8 @@ export type CustomAppScheduledTask = {
   action: CustomAppHostAction | CustomAppHostAction[];
   onSuccess?: CustomAppHostAction | CustomAppHostAction[];
   onFailure?: CustomAppHostAction | CustomAppHostAction[];
+  /** daily = 每天同一时间重复（跑完自动排下一次） */
+  repeat?: "daily";
   createdAt: string;
   updatedAt: string;
   lastError?: string;
@@ -178,6 +183,7 @@ const HOST_ACTION_PERMISSIONS: Record<string, CustomAppPermission[]> = {
   "world.write": ["world.write"],
   "world.activate": ["world.activate"],
   "bridge.send": ["bridge.send"],
+  "life.recordCheck": ["life.record"],
 };
 
 function emitHostStateUpdated(): void {
@@ -1626,6 +1632,7 @@ export function scheduleCustomAppTask(app: InstalledCustomApp, input: Record<str
     action: action as CustomAppHostAction | CustomAppHostAction[],
     ...(onSuccess ? { onSuccess } : {}),
     ...(onFailure ? { onFailure } : {}),
+    ...(String(input.repeat ?? input.repeatType ?? "").toLowerCase() === "daily" ? { repeat: "daily" as const } : {}),
     createdAt: now,
     updatedAt: now,
   };
@@ -2448,6 +2455,57 @@ function customAppHostActionNeedsSettingsStorage(actionType: string): boolean {
     || actionType === "world.activate";
 }
 
+/**
+ * life.recordCheck —— 自定义 APP 往「生活记录」的某个自定义便签（tracker）写一条今日打卡。
+ * 没有这个便签会自动建一个（kind=check、显示在概览、injectToChar=true → 角色能看到）。
+ * 同一天重复调用只更新那一条，不重复记录。
+ */
+export async function recordCustomAppLifeCheck(
+  app: InstalledCustomApp,
+  input: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  const name = cleanText(input.name ?? input.tracker ?? "学习", 40) || "学习";
+  const value = cleanText(input.value ?? "已打卡", 60) || "已打卡";
+  const dayOverride = cleanText(input.date, 20);
+  const today = /^\d{4}-\d{2}-\d{2}$/.test(dayOverride) ? dayOverride : lifeRecordToday();
+
+  const settings = (await LifeRecordDB.getLifeRecordSettings().catch(() => null)) || ({ id: "life_settings" } as LifeRecordSettings);
+  const trackers: CustomLifeTracker[] = [...(settings.customTrackers || [])];
+  let tracker = trackers.find(t => t.name === name);
+  let changed = false;
+  if (!tracker) {
+    tracker = { id: `ct_${Date.now().toString(36)}`, name, kind: "check", showInOverview: true, injectToChar: true };
+    trackers.push(tracker);
+    changed = true;
+  } else if (tracker.injectToChar !== true) {
+    tracker = { ...tracker, injectToChar: true };
+    trackers[trackers.findIndex(t => t.id === tracker!.id)] = tracker;
+    changed = true;
+  }
+  if (changed) {
+    await LifeRecordDB.saveLifeRecordSettings({ ...settings, customTrackers: trackers });
+    emitHostStateUpdated();
+  }
+
+  const all = await LifeRecordDB.getAllLifeRecords().catch(() => [] as LifeRecord[]);
+  const existing = all.find(r => r.module === "custom" && r.date === today
+    && (r.payload?.trackerId === tracker!.id || r.payload?.name === name));
+  const now = Date.now();
+  const record: LifeRecord = {
+    id: existing?.id || `life_${now.toString(36)}_${Math.random().toString(36).slice(2, 8)}`,
+    module: "custom",
+    kind: "check",
+    date: today,
+    timestamp: now,
+    payload: { trackerId: tracker!.id, name, value },
+    recordedBy: "user",
+    reviewStatus: "confirmed",
+  };
+  await LifeRecordDB.saveLifeRecord(record);
+  emitHostStateUpdated();
+  return { ok: true, id: record.id, trackerId: tracker!.id, date: today, created: !existing };
+}
+
 export async function runDueCustomAppTasks(onNotice?: HostNotice): Promise<number> {
   await hydrateKvDb();
   const now = Date.now();
@@ -2473,9 +2531,17 @@ export async function runDueCustomAppTasks(onNotice?: HostNotice): Promise<numbe
         await executeCustomAppHostAction(app, action, onNotice);
       }
       const finishedAt = new Date().toISOString();
-      tasks = loadCustomAppTasks().map(item => item.id === task.id && item.appId === task.appId
-        ? { ...item, status: "done" as const, updatedAt: finishedAt, lastError: undefined }
-        : item);
+      tasks = loadCustomAppTasks().map(item => {
+        if (!(item.id === task.id && item.appId === task.appId)) return item;
+        if (item.repeat === "daily") {
+          let next = new Date(item.runAt).getTime();
+          if (!Number.isFinite(next)) next = now;
+          next += 24 * 60 * 60 * 1000;
+          while (next <= now) next += 24 * 60 * 60 * 1000;
+          return { ...item, status: "pending" as const, runAt: new Date(next).toISOString(), updatedAt: finishedAt, lastError: undefined };
+        }
+        return { ...item, status: "done" as const, updatedAt: finishedAt, lastError: undefined };
+      });
       executed += 1;
     } catch (err) {
       const failedAt = new Date().toISOString();

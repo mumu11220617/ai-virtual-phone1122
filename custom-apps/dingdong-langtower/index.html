@@ -28,6 +28,14 @@
   .gbar{height:10px;background:var(--soft);border-radius:99px;overflow:hidden}
   .gbar i{display:block;height:100%;background:var(--y);border-radius:99px;transition:width .4s}
 
+  .today{margin:10px 14px 0;border:2px solid var(--line);border-radius:16px;padding:10px 12px;display:flex;flex-direction:column;gap:8px}
+  .trow{display:flex;align-items:center;gap:8px;font-size:14px}
+  .trow .tflag{font-size:17px}
+  .trow .tname{flex:1;font-weight:700}
+  .trow b{font-size:12.5px;color:var(--sub);font-weight:700}
+  .trow b.ok{color:var(--g)}
+  .tnote{font-size:11.5px;color:var(--sub);line-height:1.5}
+  .tnote.ok{color:var(--gd);font-weight:700}
   .langsw{display:flex;gap:8px;padding:12px 14px 2px}
   .langsw button{flex:1;border:2px solid var(--line);background:#fff;border-radius:14px;padding:9px 0;font-size:14px;font-weight:700;color:var(--sub)}
   .langsw button.on{border-color:var(--b);color:var(--b);background:#eef9ff}
@@ -140,9 +148,6 @@
   var API = window.AiPhone || null;
   var root = document.getElementById("root");
   var comboEl = document.getElementById("combo");
-  var MAX_HEARTS = 5;
-  var DAILY_GOAL = 30;
-  var HEART_MS = 15 * 60 * 1000;
 
   /* ───────────── 词库 ───────────── */
   var DATA = {
@@ -390,8 +395,9 @@
 
   /* ───────────── 状态 ───────────── */
   function def() {
-    return { xp: 0, streak: 0, best: 0, lastDay: "", todayXp: 0, todayDate: "",
-      hearts: MAX_HEARTS, heartTs: 0, lang: "ko", done: {}, cards: {}, sound: true, tts: true };
+    return { xp: 0, streak: 0, best: 0, lastDay: "", todayDate: "",
+      todayKo: 0, todayEn: 0, lifeDate: "", lang: "ko", done: {}, cards: {},
+      sound: true, tts: true, reminderOn: false, reminderTime: "20:00" };
   }
   var S = def();
   var rowId = null;
@@ -408,14 +414,11 @@
   function todayStr() { return dayStr(); }
   function yestStr() { var d = new Date(); d.setDate(d.getDate() - 1); return dayStr(d); }
 
-  function syncHearts() {
-    var now = Date.now();
-    if (S.todayDate !== todayStr()) { S.todayDate = todayStr(); S.todayXp = 0; }
-    if (S.hearts < MAX_HEARTS) {
-      var add = Math.floor((now - (S.heartTs || 0)) / HEART_MS);
-      if (add > 0) { S.hearts = Math.min(MAX_HEARTS, S.hearts + add); S.heartTs = now; }
-    } else { S.heartTs = now; }
+  function syncDaily() {
+    var t = todayStr();
+    if (S.todayDate !== t) { S.todayDate = t; S.todayKo = 0; S.todayEn = 0; }
   }
+  function goalDone() { return (S.todayKo || 0) > 0 && (S.todayEn || 0) > 0; }
 
   /* ───────────── 存储 ───────────── */
   var saveTimer = null;
@@ -590,16 +593,19 @@
 
   /* ───────────── 渲染：首页 ───────────── */
   function renderHome() {
-    syncHearts();
+    syncDaily();
     var D = DATA[S.lang];
-    var pct = Math.min(100, Math.round(S.todayXp / DAILY_GOAL * 100));
     var h = '';
     h += '<header class="hd">';
     h += '<div class="stat">🔥<b>' + S.streak + '</b></div>';
     h += '<div class="stat">⚡<b>' + S.xp + '</b></div>';
-    h += '<div class="stat">❤️<b>' + S.hearts + '</b></div>';
+    h += '<div class="stat">📗<b>' + ((S.todayKo || 0) + (S.todayEn || 0)) + '</b></div>';
     h += '</header>';
-    h += '<div class="goal"><div class="gt">今日目标 ' + S.todayXp + ' / ' + DAILY_GOAL + ' ⚡</div><div class="gbar"><i style="width:' + pct + '%"></i></div></div>';
+    h += '<div class="today">';
+    h += '<div class="trow"><span class="tflag">🇰🇷</span><span class="tname">韩语 1 节</span><b class="' + (S.todayKo > 0 ? 'ok' : '') + '">' + (S.todayKo > 0 ? '✓ 已完成 ' + S.todayKo + ' 节' : '未完成') + '</b></div>';
+    h += '<div class="trow"><span class="tflag">🇺🇸</span><span class="tname">英语 1 节</span><b class="' + (S.todayEn > 0 ? 'ok' : '') + '">' + (S.todayEn > 0 ? '✓ 已完成 ' + S.todayEn + ' 节' : '未完成') + '</b></div>';
+    h += '<div class="tnote' + (goalDone() ? ' ok' : '') + '">' + (goalDone() ? '🎉 今日达标！已同步到生活记录「学习」' : '韩语 + 英语各 1 节 = 今日达标；学多了也继续算 ⚡') + '</div>';
+    h += '</div>';
     h += '<div class="langsw">';
     h += '<button data-lang="ko" class="' + (S.lang === "ko" ? "on" : "") + '">🇰🇷 韩语</button>';
     h += '<button data-lang="en" class="' + (S.lang === "en" ? "on" : "") + '">🇺🇸 英语</button>';
@@ -631,7 +637,7 @@
     var h = '';
     h += '<div class="lbar"><button class="quit" data-act="quit">✕</button>';
     h += '<div class="pbar"><i style="width:' + pct + '%"></i></div>';
-    h += '<div class="heartpill">❤️ ' + L.hearts + '</div></div>';
+    h += '</div>';
     h += '<div class="qbody">';
 
     if (q.kind === "spell" && !Array.isArray(L.pick)) L.pick = [];
@@ -706,26 +712,21 @@
   /* ───────────── 渲染：结束 ───────────── */
   function renderDone() {
     var h = '<div class="doneWrap">';
-    if (L.outOfHearts) {
-      h += '<div style="font-size:52px">💔</div><h1>心用完了</h1>';
-      h += '<p class="sub">休息一下再来，先把心补满 ❤️</p>';
-      h += '<div class="row2" style="margin-top:26px"><button class="fbtn" style="width:100%" data-act="refill">补满心，继续学</button></div>';
-      h += '<div class="row2"><button class="mini" style="flex:1" data-act="home">回主页</button></div>';
-    } else {
-      h += '<div style="font-size:52px">🏆</div><h1>这一节过了！</h1>';
-      h += '<p class="sub">' + esc(L.title) + '</p>';
-      h += '<div class="cards">';
-      h += '<div class="kpi"><b>+' + L.gainXp + '</b><span>⚡ XP</span></div>';
-      h += '<div class="kpi"><b>' + L.maxCombo + '</b><span>🔥 最高连击</span></div>';
-      h += '<div class="kpi"><b>' + Math.round(L.correct / Math.max(1, L.correct + L.wrong) * 100) + '%</b><span>正确率</span></div>';
-      h += '</div>';
-      h += '<p class="sub">🔥 连续 ' + S.streak + ' 天 · 今日已得 ' + S.todayXp + ' ⚡</p>';
-      h += '<div class="row2" style="margin-top:26px"><button class="fbtn" style="width:100%" data-act="home">继续</button></div>';
-      h += '<div class="row2"><button class="mini" style="flex:1" data-act="redo">再来一遍</button></div>';
-    }
+    h += '<div style="font-size:52px">' + (L.reachedNow ? "🎉" : "🏆") + '</div>';
+    h += '<h1>' + (L.reachedNow ? "今日达标！" : "这一节过了！") + '</h1>';
+    h += '<p class="sub">' + esc(L.title) + '</p>';
+    h += '<div class="cards">';
+    h += '<div class="kpi"><b>+' + L.gainXp + '</b><span>⚡ XP</span></div>';
+    h += '<div class="kpi"><b>' + L.maxCombo + '</b><span>🔥 最高连击</span></div>';
+    h += '<div class="kpi"><b>' + Math.round(L.correct / Math.max(1, L.correct + L.wrong) * 100) + '%</b><span>正确率</span></div>';
+    h += '</div>';
+    h += '<p class="sub">🔥 连续 ' + S.streak + ' 天 · 今天：韩语 ' + (S.todayKo || 0) + ' 节 / 英语 ' + (S.todayEn || 0) + ' 节</p>';
+    if (L.reachedNow) h += '<p class="sub">📗 已在「生活记录 → 学习」写上今天的打卡</p>';
+    h += '<div class="row2" style="margin-top:26px"><button class="fbtn" style="width:100%" data-act="home">继续</button></div>';
+    h += '<div class="row2"><button class="mini" style="flex:1" data-act="redo">再来一遍</button></div>';
     h += '</div>';
     root.innerHTML = h;
-    if (!L.outOfHearts) confetti();
+    confetti();
   }
   function confetti() {
     var box = document.createElement("div");
@@ -779,11 +780,38 @@
     h += '<h2>⚙️ 设置</h2>';
     h += '<div class="swrow"><span>🔊 音效</span><button class="sw' + (S.sound ? " on" : "") + '" data-toggle="sound"><i></i></button></div>';
     h += '<div class="swrow"><span>🗣️ 朗读发音（用的是你设置的 TTS 音色）</span><button class="sw' + (S.tts ? " on" : "") + '" data-toggle="tts"><i></i></button></div>';
-    h += '<p class="hint" style="margin-top:16px">数据：⚡ ' + S.xp + ' XP · 🔥 连续 ' + S.streak + ' 天（最长 ' + S.best + ' 天）· ❤️ ' + S.hearts + '/5（每 15 分钟恢复 1 颗）<br>目标：每天 ' + DAILY_GOAL + ' ⚡</p>';
+    h += '<div class="swrow"><span>⏰ 每日提醒</span><button class="sw' + (S.reminderOn ? " on" : "") + '" data-toggle="reminder"><i></i></button></div>';
+    h += '<div class="swrow"><span>提醒时间</span><input id="rtime" type="time" value="' + esc(S.reminderTime || "20:00") + '" style="border:2px solid var(--line);border-radius:12px;padding:7px 10px;font-size:15px" /></div>';
+    h += '<p class="hint" style="margin-top:10px">提醒到点会在 float 里弹通知 + 桌面红点（需要 float 开着；没开的话下次打开会补上）。</p>';
+    h += '<p class="hint" style="margin-top:16px">数据：⚡ ' + S.xp + ' XP · 🔥 连续 ' + S.streak + ' 天（最长 ' + S.best + ' 天）<br>今日：韩语 ' + (S.todayKo || 0) + ' 节 / 英语 ' + (S.todayEn || 0) + ' 节 · 达标线 = 各 1 节</p>';
     h += '<div class="row2"><button class="mini red" data-act="reset">清空学习记录</button></div>';
     h += '<p class="hint">清空后不算你前面的进度哦——慎点。</p>';
     h += '</div>' + nav("settings");
     root.innerHTML = h;
+  }
+
+  function nextOccurrence(hhmm) {
+    var p = String(hhmm || "20:00").split(":");
+    var hh = parseInt(p[0], 10); var mm = parseInt(p[1], 10);
+    if (isNaN(hh)) hh = 20; if (isNaN(mm)) mm = 0;
+    var d = new Date(); d.setHours(hh, mm, 0, 0);
+    if (d.getTime() <= Date.now()) d.setDate(d.getDate() + 1);
+    return d;
+  }
+  function syncReminder() {
+    if (!API || !API.tasks || !API.tasks.schedule) { return false; }
+    if (!S.reminderOn) {
+      try { if (API.tasks.cancel) Promise.resolve(API.tasks.cancel("daily-reminder")).catch(function () {}); } catch (e) {}
+      return true;
+    }
+    var at = nextOccurrence(S.reminderTime);
+    Promise.resolve(API.tasks.schedule({
+      id: "daily-reminder",
+      runAt: at.toISOString(),
+      repeat: "daily",
+      action: { type: "ui.notification", title: "叮咚语塔 · 每日打卡", body: "今天的韩语 + 英语还没达标哦（各 1 节）💪" }
+    })).catch(function (e) { console.warn(e); });
+    return true;
   }
 
   function render() {
@@ -801,23 +829,23 @@
     setTimeout(function () { comboEl.classList.remove("show"); }, 900);
   }
   function startLesson(ui, li) {
-    syncHearts();
+    syncDaily();
     var lang = S.lang;
     var unit = DATA[lang].units[ui];
     var qs = buildQuestions(lang, ui, li);
     L = { lang: lang, ui: ui, li: li, title: unit.lessons[li].t, qs: qs, i: 0, pick: null, checked: false,
-      lastOk: false, hearts: S.hearts, correct: 0, wrong: 0, xp: 0, combo: 0, maxCombo: 0, outOfHearts: false,
+      lastOk: false, reachedNow: false, correct: 0, wrong: 0, xp: 0, combo: 0, maxCombo: 0,
       gainXp: 0, key: lang + ":" + ui + ":" + li };
     U = "lesson";
     if (L.qs[0].kind === "listen") setTimeout(function () { speak(L.qs[0].head); }, 350);
     render();
   }
   function startReview() {
-    syncHearts();
+    syncDaily();
     var qs = buildReviewQuestions(S.lang);
     if (!qs || !qs.length) { toast("没有错题可复习"); return; }
     L = { lang: S.lang, ui: -1, li: -1, title: "错题复习", qs: qs, i: 0, pick: null, checked: false,
-      lastOk: false, hearts: S.hearts, correct: 0, wrong: 0, xp: 0, combo: 0, maxCombo: 0, outOfHearts: false,
+      lastOk: false, reachedNow: false, correct: 0, wrong: 0, xp: 0, combo: 0, maxCombo: 0,
       gainXp: 0, key: "review" };
     U = "lesson";
     if (L.qs[0].kind === "listen") setTimeout(function () { speak(L.qs[0].head); }, 350);
@@ -848,11 +876,10 @@
       sfxRight(); buzz(15);
       if (L.combo > 0 && L.combo % 3 === 0) showCombo("🔥 连击 x" + L.combo);
     } else {
-      L.wrong++; L.combo = 0; L.hearts = Math.max(0, L.hearts - 1);
+      L.wrong++; L.combo = 0;
       sfxWrong(); buzz(60);
     }
     markCard(q, ok);
-    S.hearts = L.hearts; S.heartTs = Date.now();
     if (q.kind !== "spell") { /* 答完读一下标准读音 */ }
     persist();
     speak(q.it[0]);
@@ -860,7 +887,6 @@
   }
 
   function nextQuestion() {
-    if (L.hearts <= 0) { L.outOfHearts = true; finishLesson(); return; }
     if (L.i + 1 >= L.qs.length) { finishLesson(); return; }
     L.i++; L.pick = null; L.checked = false; L.lastOk = false;
     if (L.qs[L.i].kind === "listen") { render(); setTimeout(function () { speak(L.qs[L.i].head); }, 250); }
@@ -868,27 +894,39 @@
   }
 
   function finishLesson() {
-    if (L.outOfHearts) {
-      S.hearts = 0; persist();
-      U = "done"; render(); return;
-    }
     var perfect = L.wrong === 0;
     var gain = L.xp + (perfect ? 10 : 0);
     L.gainXp = gain;
     S.xp += gain;
-    S.todayXp += gain;
-    if (L.ui >= 0) S.done[L.key] = (S.done[L.key] || 0) + 1;
+    syncDaily();
     var t = todayStr();
+    var reachedNow = false;
+    if (L.ui >= 0) {
+      S.done[L.key] = (S.done[L.key] || 0) + 1;
+      if (L.lang === "ko") S.todayKo = (S.todayKo || 0) + 1; else S.todayEn = (S.todayEn || 0) + 1;
+      if (goalDone() && S.lifeDate !== t) {
+        S.lifeDate = t;
+        reachedNow = true;
+        recordLife(t);
+      }
+    }
     if (S.lastDay !== t) {
       if (S.lastDay === yestStr()) S.streak = (S.streak || 0) + 1; else S.streak = 1;
       S.lastDay = t;
       if (S.streak > (S.best || 0)) S.best = S.streak;
       showCombo("🔥 连续 " + S.streak + " 天！");
     }
-    S.hearts = L.hearts;
+    L.reachedNow = reachedNow;
     persist();
     sfxDone();
     U = "done"; render();
+  }
+  function recordLife(day) {
+    if (!API || !API.life || !API.life.recordCheck) return;
+    var label = "韩语 " + (S.todayKo || 0) + " 节 · 英语 " + (S.todayEn || 0) + " 节";
+    Promise.resolve(API.life.recordCheck({ name: "学习", value: label, date: day })).then(function () {
+      toast("已记入生活记录：学习 ✓");
+    }).catch(function (e) { console.warn("life.recordCheck", e); });
   }
 
   /* ───────────── 事件 ───────────── */
@@ -948,6 +986,12 @@
     if (tg) {
       if (tg === "sound") S.sound = !S.sound;
       if (tg === "tts") S.tts = !S.tts;
+      if (tg === "reminder") {
+        S.reminderOn = !S.reminderOn;
+        var okRem = syncReminder();
+        if (!okRem) { S.reminderOn = false; toast("当前版本还不支持定时提醒（要更新 float 才行）"); }
+        else if (S.reminderOn) toast("已开启每日提醒 " + S.reminderTime);
+      }
       persist(); sfxTap(); render(); return;
     }
 
@@ -961,22 +1005,33 @@
       if (act === "next") { if (L) nextQuestion(); return; }
       if (act === "home") { sfxTap(); U = "home"; render(); return; }
       if (act === "redo") { if (L && L.ui >= 0) startLesson(L.ui, L.li); return; }
-      if (act === "refill") { S.hearts = MAX_HEARTS; S.heartTs = Date.now(); persist(); U = "home"; render(); return; }
       if (act === "reviewStart") { startReview(); return; }
       if (act === "reset") {
         var ask = (API && API.ui && API.ui.confirm) ? API.ui.confirm({ title: "清空学习记录", message: "确定清空所有 XP、打卡和错题吗？", confirmText: "清空", cancelText: "取消" }) : Promise.resolve(true);
         Promise.resolve(ask).then(function (r) {
           if (r && (r.ok === false || r.confirmed === false)) return;
-          var keepLang = S.lang; S = def(); S.lang = keepLang; persist(); U = "home"; render();
+          var keepLang = S.lang; var keepRemOn = S.reminderOn; var keepRemTime = S.reminderTime;
+          S = def(); S.lang = keepLang; S.reminderOn = keepRemOn; S.reminderTime = keepRemTime; persist(); U = "home"; render();
         }).catch(function () {});
         return;
       }
     }
   });
 
+  root.addEventListener("change", function (ev) {
+    var el = ev.target;
+    if (el && el.id === "rtime") {
+      S.reminderTime = el.value || "20:00";
+      persist();
+      if (S.reminderOn) syncReminder();
+      render();
+    }
+  });
+
   /* ───────────── 启动 ───────────── */
   loadState().then(function () {
-    syncHearts();
+    syncDaily();
+    if (S.reminderOn) syncReminder();
     render();
     // 首次点一下页面时激活 AudioContext（浏览器手势要求）
     var unlock = function () { actx(); document.removeEventListener("touchstart", unlock); document.removeEventListener("click", unlock); };

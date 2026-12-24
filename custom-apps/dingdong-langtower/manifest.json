@@ -2,15 +2,19 @@
   "sdkVersion": "1.0",
   "id": "dingdong.langtower",
   "name": "叮咚语塔",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "叮咚",
-  "description": "仿多邻国的小语种学习塔：韩语 🇰🇷 + 英语 🇺🇸，共 10 个单元 30 节课。选择题 / 听音选词 / 拼字三种题型，带音效、❤️心、🔥连续打卡、⚡XP、每日目标、错题本。进度存在本机（AiPhone.db）。",
+  "description": "仿多邻国的小语种学习塔：韩语 🇰🇷 + 英语 🇺🇸，10 个单元 30 节课。选择题 / 听音选词 / 拼字三种题型，带音效、🔥连续打卡、⚡XP、每日目标（韩语 1 节 + 英语 1 节）、错题本、每日提醒；达标后自动在「生活记录 → 学习」打卡，角色也能看到。",
   "icon": "icon.png",
   "entry": "index.html",
   "permissions": [
     "app.data.read",
     "app.data.write",
     "voice.tts",
-    "ui.toast"
+    "ui.toast",
+    "life.record",
+    "notifications.write",
+    "ui.notification",
+    "tasks.schedule"
   ]
 }

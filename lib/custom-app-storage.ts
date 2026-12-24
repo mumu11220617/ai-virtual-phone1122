@@ -274,6 +274,7 @@ function normalizePermission(value: unknown): CustomAppPermission | null {
     "wallet.pay",
     "bridge.send",
     "bridge.read",
+    "life.record",
     "online.play",
   ]);
   return allowed.has(text as CustomAppPermission) ? text as CustomAppPermission : null;
@@ -1136,6 +1137,7 @@ export async function loadSingleHtmlCustomApp(file: File): Promise<InstalledCust
     "tasks.schedule",
     "wallet.read",
     "wallet.pay",
+    "life.record",
   ];
   return {
     id,

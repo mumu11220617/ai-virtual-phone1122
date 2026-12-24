@@ -228,6 +228,7 @@ const SINGLE_HTML_APP_PERMISSIONS: CustomAppPermission[] = [
     "tasks.schedule",
     "wallet.read",
     "wallet.pay",
+    "life.record",
 ];
 
 const installAppTool: QaContentTool = {

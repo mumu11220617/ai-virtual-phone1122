@@ -55,6 +55,7 @@ import {
   readCustomAppCharacterRelations,
   readCustomAppCharacterState,
   readCustomAppCoreMemory,
+  recordCustomAppLifeCheck,
   readCustomAppLongTermMemory,
   readCustomAppShortTermMemory,
   readCustomAppUserPersona,
@@ -601,6 +602,9 @@ html, body { min-height: 100%; }
       deleteTimeline: function(payload){ return request('memory.deleteTimeline', payload || {}); },
       removeTimeline: function(payload){ return request('memory.deleteTimeline', payload || {}); },
       suggest: function(payload){ return request('memory.suggest', payload || {}); }
+    },
+    life: {
+      recordCheck: function(payload){ return request('life.recordCheck', payload || {}); }
     }
   };
   window.AiPhone = Object.assign({}, window.AiPhone || {}, api);
@@ -1909,6 +1913,11 @@ export function CustomAppRunner({
     if (action === "notifications.incrementBadge") {
       requirePermission("notifications.write");
       return incrementCustomAppBadge(app.id, Number(record.delta ?? 1) || 1);
+    }
+
+    if (action === "life.recordCheck") {
+      requirePermission("life.record");
+      return recordCustomAppLifeCheck(app, record);
     }
 
     if (action === "tasks.schedule") {
