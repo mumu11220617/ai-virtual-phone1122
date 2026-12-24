@@ -88,6 +88,8 @@ public class MainActivity extends Activity {
     private static final String SHOP_PDD_HOME = "https://mobile.yangkeduo.com/";
     private static final String SHOP_TAOBAO_HOME = "https://m.taobao.com/";
     private ValueCallback<Uri[]> fileCb;
+    /** 拍照分支：相机把照片写到这个 MediaStore uri；非 null 说明本次是拍照 */
+    private Uri pendingCameraUri = null;
     private int lastIme = -1;
     private HealthConnectBridge healthBridge;
     private String pendingHealthPermissionCallback;
@@ -250,11 +252,33 @@ public class MainActivity extends Activity {
             @Override
             public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback,
                                              FileChooserParams params) {
+                if (fileCb != null) {
+                    try { fileCb.onReceiveValue(null); } catch (Throwable ignored) { }
+                }
                 fileCb = callback;
+                pendingCameraUri = null;
+                boolean capture = params != null && params.isCaptureEnabled();
+                String[] accepts = params != null ? params.getAcceptTypes() : null;
+                String first = "";
+                boolean wantsImage = accepts == null || accepts.length == 0;
+                if (accepts != null) {
+                    for (String a : accepts) {
+                        if (a == null || a.trim().isEmpty()) continue;
+                        String s = a.toLowerCase(Locale.ROOT);
+                        if (first.isEmpty()) first = s;
+                        if (s.startsWith("image") || s.equals("*/*")) wantsImage = true;
+                    }
+                }
+                boolean multi = params != null && params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE;
+                // 页面里的「拍一张」按钮（<input capture>）→ 直接开系统相机
+                if (capture && launchCamera()) return true;
+                // 选图片 → 直接开相册（不再先落到「文件」列表）
+                if (wantsImage && launchGallery(multi)) return true;
+                // 其它文件（导入配置等）保持原来的文件选择
                 Intent i = new Intent(Intent.ACTION_GET_CONTENT);
                 i.addCategory(Intent.CATEGORY_OPENABLE);
-                i.setType("*/*");
-                if (params != null && params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE) {
+                i.setType(first.isEmpty() ? "*/*" : first);
+                if (multi) {
                     i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
                 }
                 try {
@@ -283,7 +307,16 @@ public class MainActivity extends Activity {
         if (requestCode == REQ_FILE) {
             if (fileCb != null) {
                 Uri[] results = null;
-                if (resultCode == RESULT_OK && data != null) {
+                Uri camUri = pendingCameraUri;
+                pendingCameraUri = null;
+                if (camUri != null) {
+                    // 拍照：相片已经由相机写到 EXTRA_OUTPUT 里
+                    if (resultCode == RESULT_OK) {
+                        results = new Uri[]{camUri};
+                    } else {
+                        try { getContentResolver().delete(camUri, null, null); } catch (Throwable ignored) { }
+                    }
+                } else if (resultCode == RESULT_OK && data != null) {
                     if (data.getClipData() != null) {
                         int n = data.getClipData().getItemCount();
                         results = new Uri[n];
@@ -300,6 +333,52 @@ public class MainActivity extends Activity {
             return;
         }
         super.onActivityResult(requestCode, resultCode, data);
+    }
+
+    /** 直接开相册：优先传统图库（ACTION_PICK + MediaStore 图片库），不行再用 Android 13+ 系统照片选择器 */
+    private boolean launchGallery(boolean multi) {
+        try {
+            Intent pick = new Intent(Intent.ACTION_PICK);
+            pick.setDataAndType(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, "image/*");
+            if (multi) pick.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+            pick.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivityForResult(pick, REQ_FILE);
+            return true;
+        } catch (Throwable ignored) { }
+        if (Build.VERSION.SDK_INT >= 33) {
+            try {
+                Intent picker = new Intent(MediaStore.ACTION_PICK_IMAGES);
+                picker.setType("image/*");
+                if (multi) picker.putExtra(MediaStore.EXTRA_PICK_IMAGES_MAX, 12);
+                startActivityForResult(picker, REQ_FILE);
+                return true;
+            } catch (Throwable ignored) { }
+        }
+        return false;
+    }
+
+    /** 直接开系统相机拍一张：先在 MediaStore 里占个位，把 uri 当 EXTRA_OUTPUT 给相机 */
+    private boolean launchCamera() {
+        try {
+            ContentValues values = new ContentValues();
+            values.put(MediaStore.Images.Media.DISPLAY_NAME, "float_" + System.currentTimeMillis() + ".jpg");
+            values.put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg");
+            if (Build.VERSION.SDK_INT >= 29) {
+                values.put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Float");
+            }
+            Uri out = getContentResolver().insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
+            if (out == null) return false;
+            Intent cam = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
+            cam.putExtra(MediaStore.EXTRA_OUTPUT, out);
+            cam.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            cam.setClipData(ClipData.newRawUri("output", out));
+            pendingCameraUri = out;
+            startActivityForResult(cam, REQ_FILE);
+            return true;
+        } catch (Throwable t) {
+            pendingCameraUri = null;
+            return false;
+        }
     }
 
     private void goFullscreen() {
