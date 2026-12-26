@@ -2344,12 +2344,84 @@ export async function generateOfflineChatCompletion(
         userName: userIdentity?.name ?? "用户",
     };
     let rawOutput = "";
-    for (let round = 0; round <= maxToolRounds; round += 1) {
-        let output: string;
-        const useStream = round === 0 && isSessionStreamingEnabled(session, false) && options?.onStreamDelta;
-        if (useStream) {
-            // 线下流式：正文边生成边通过 onStreamDelta 交给 UI 做实时预览；
-            // 摘要补提仍走整段请求（输出短，无需流式）。
+    // 工具主持 API（可选）：设置后工具决策/调用全交给它（不注入角色上下文），聊天 API 每轮只发 1 次
+    const offlineBinding = loadBindingConfig();
+    const toolHostConfig = offlineBinding.toolApiConfigId
+        ? loadApiConfigs().find(c => c.id === offlineBinding.toolApiConfigId) ?? null
+        : null;
+    const useToolHost = Boolean(toolHostConfig && offlineTools.length > 0);
+    if (toolHostConfig && useToolHost) {
+        const lastUserMsg = [...history].reverse().find(
+            msg => msg.role === "user" && typeof msg.content === "string" && msg.content.trim() && msg.mediaType !== "tool_result",
+        );
+        const lastUserText = typeof lastUserMsg?.content === "string" ? lastUserMsg.content.trim() : "";
+        const hostSystem = [
+            "你是「工具主持」，只负责按玩家这句话判断并调用工具。不要写剧情正文，不要扮演角色，不要输出解释。",
+            `角色名：${character.name}；玩家名：${userIdentity?.name ?? "用户"}`,
+            "调用方法：",
+            "1. 需要某类工具的详细参数时，输出 [获取指令:动作类别名]（例如 [获取指令:大富翁]）。",
+            "2. 执行工具时，输出 [执行动作:具体动作名({参数JSON})]。",
+            "3. 如果这句话不需要调用工具，或该做的已经做完，只输出：NONE",
+            "",
+            formatToolsForPrompt(offlineTools),
+        ].join("\n");
+        const hostMessages: LLMMessage[] = [
+            { role: "system", content: hostSystem },
+            { role: "user", content: `玩家说：${lastUserText || "（空）"}` },
+        ];
+        const executedBlocks: string[] = [];
+        const hostMaxRounds = getMaxToolRounds();
+        for (let round = 0; round < hostMaxRounds; round += 1) {
+            throwIfAborted(options?.signal);
+            const hostOutput = (await sendLLMRequest(toolHostConfig, null, hostMessages, [], meta, {
+                skipOutputRegex: true,
+                appId: "chat",
+                debugSessionId: session.id,
+                signal: options?.signal,
+            })).trim();
+            const toolFetches = parseToolFetches(hostOutput);
+            const { toolCalls } = parseToolCalls(hostOutput);
+            if (toolFetches.length === 0 && toolCalls.length === 0) break; // 含 NONE：不需要工具
+            if (toolFetches.length > 0) {
+                for (const fetch of toolFetches) {
+                    const tool = findEnabledToolForSchema(fetch.name, "chat", toolSchemaContext);
+                    const schemaContent = tool
+                        ? formatToolSchema(tool, toolSchemaContext)
+                        : `以下是你获取指令的返回结果：\n动作类别「${fetch.name}」未找到，请检查名称。`;
+                    hostMessages.push(
+                        { role: "assistant", content: hostOutput },
+                        { role: "user", content: schemaContent },
+                    );
+                }
+                continue; // 下一轮：主持拿到指令再执行
+            }
+            const results = await executeToolCalls(toolCalls, toolRunContext);
+            const toolResultContent = formatToolResults(results.filter(r => r.persistToHistory !== false));
+            if (toolResultContent) {
+                hostMessages.push(
+                    { role: "assistant", content: hostOutput },
+                    { role: "user", content: toolResultContent },
+                );
+                executedBlocks.push(toolResultContent);
+            }
+        }
+        // 主 API 不再自己调工具：去掉 buildChatPromptMessages 注入的「线下·工具」提示
+        for (let i = llmMessages.length - 1; i >= 0; i -= 1) {
+            if (llmMessages[i]._debugMeta?.marker === "offline_tools") llmMessages.splice(i, 1);
+        }
+        if (executedBlocks.length > 0) {
+            llmMessages.push({
+                role: "system",
+                content: [
+                    "【工具主持已执行】以下是「工具主持」已经替你完成的结果，请据此直接写本轮线下正文（照常只输出 <content> 与摘要；不要再输出工具指令）：",
+                    "",
+                    executedBlocks.join("\n\n"),
+                ].join("\n"),
+                _debugMeta: { marker: "offline_tool_results" },
+            });
+        }
+        // 聊天 API 只发这一次请求写正文（流式优先，保持线下预览体验）
+        if (isSessionStreamingEnabled(session, false) && options?.onStreamDelta) {
             const streamResult = await sendLLMStreamRequest(config, preset, llmMessages, regexes, meta, {
                 appId: "chat",
                 appTags: ["chat", "offline"],
@@ -2359,49 +2431,76 @@ export async function generateOfflineChatCompletion(
                 onDelta: (text) => options?.onStreamDelta?.(text),
                 onReasoningDelta: (t) => { reasoning += t; },
             });
-            output = streamResult.content;
+            rawOutput = streamResult.content;
         } else {
-            output = await sendLLMRequest(config, preset, llmMessages, regexes, meta, requestOptions);
+            rawOutput = await sendLLMRequest(config, preset, llmMessages, regexes, meta, requestOptions);
         }
-        // 剔除预设配置的文本片段（<思考结束> 等残留标签），不进入记录/提示词
-        output = stripPresetTexts(output, preset);
-
-        if (offlineTools.length > 0 && round < maxToolRounds) {
-            const toolFetches = parseToolFetches(output);
-            const { toolCalls } = parseToolCalls(output);
-            if (toolFetches.length > 0) {
-                throwIfAborted(options?.signal);
-                for (const fetch of toolFetches) {
-                    const tool = findEnabledToolForSchema(fetch.name, "chat", toolSchemaContext);
-                    const schemaContent = tool
-                        ? formatToolSchema(tool, toolSchemaContext)
-                        : `以下是你获取指令的返回结果：\n动作类别「${fetch.name}」未找到，请检查名称。`;
-                    llmMessages.push(
-                        { role: "assistant", content: output, _debugMeta: { _fromHistory: true } },
-                        { role: "user", content: schemaContent, _debugMeta: { _fromHistory: true } },
-                    );
-                }
-                continue; // 下一轮：模型拿到指令再执行
-            }
-            if (toolCalls.length > 0) {
-                throwIfAborted(options?.signal);
-                const results = await executeToolCalls(toolCalls, toolRunContext);
-                const toolResultContent = formatToolResults(results.filter(r => r.persistToHistory !== false));
-                if (toolResultContent) {
-                    llmMessages.push(
-                        { role: "assistant", content: output, _debugMeta: { _fromHistory: true } },
-                        { role: "user", content: toolResultContent, _debugMeta: { _fromHistory: true } },
-                    );
-                }
-                continue;
-            }
-        }
-        rawOutput = output;
-        break;
-    }
-    if (!rawOutput) {
-        rawOutput = await sendLLMRequest(config, preset, llmMessages, regexes, meta, requestOptions);
         rawOutput = stripPresetTexts(rawOutput, preset);
+    } else {
+        for (let round = 0; round <= maxToolRounds; round += 1) {
+            let output: string;
+            const useStream = round === 0 && isSessionStreamingEnabled(session, false) && options?.onStreamDelta;
+            if (useStream) {
+                // 线下流式：正文边生成边通过 onStreamDelta 交给 UI 做实时预览；
+                // 摘要补提仍走整段请求（输出短，无需流式）。
+                const streamResult = await sendLLMStreamRequest(config, preset, llmMessages, regexes, meta, {
+                    appId: "chat",
+                    appTags: ["chat", "offline"],
+                    debugSessionId: session.id,
+                    signal: options?.signal,
+                }, {
+                    onDelta: (text) => options?.onStreamDelta?.(text),
+                    onReasoningDelta: (t) => { reasoning += t; },
+                });
+                output = streamResult.content;
+            } else {
+                output = await sendLLMRequest(config, preset, llmMessages, regexes, meta, requestOptions);
+            }
+            // 剔除预设配置的文本片段（<思考结束> 等残留标签），不进入记录/提示词
+            output = stripPresetTexts(output, preset);
+
+            if (offlineTools.length > 0 && round < maxToolRounds) {
+                const toolFetches = parseToolFetches(output);
+                const { toolCalls } = parseToolCalls(output);
+                if (toolFetches.length > 0) {
+                    throwIfAborted(options?.signal);
+                    for (const fetch of toolFetches) {
+                        const tool = findEnabledToolForSchema(fetch.name, "chat", toolSchemaContext);
+                        const schemaContent = tool
+                            ? formatToolSchema(tool, toolSchemaContext)
+                            : `以下是你获取指令的返回结果：\n动作类别「${fetch.name}」未找到，请检查名称。`;
+                        llmMessages.push(
+                            { role: "assistant", content: output, _debugMeta: { _fromHistory: true } },
+                            { role: "user", content: schemaContent, _debugMeta: { _fromHistory: true } },
+                        );
+                    }
+                    continue; // 下一轮：模型拿到指令再执行
+                }
+                if (toolCalls.length > 0) {
+                    throwIfAborted(options?.signal);
+                    const results = await executeToolCalls(toolCalls, toolRunContext);
+                    const toolResultContent = formatToolResults(results.filter(r => r.persistToHistory !== false));
+                    if (toolResultContent) {
+                        llmMessages.push(
+                            { role: "assistant", content: output, _debugMeta: { _fromHistory: true } },
+                            { role: "user", content: toolResultContent, _debugMeta: { _fromHistory: true } },
+                        );
+                    }
+                    continue;
+                }
+            }
+            rawOutput = output;
+            break;
+        }
+        if (!rawOutput) {
+            rawOutput = await sendLLMRequest(config, preset, llmMessages, regexes, meta, requestOptions);
+            rawOutput = stripPresetTexts(rawOutput, preset);
+        }
+    }
+    if (useToolHost) {
+        // 兜底：主 API 若仍输出工具指令，把它从正文里剥掉（工具已由主持处理）
+        const leftover = parseToolCalls(rawOutput);
+        if (leftover.toolCalls.length > 0) rawOutput = leftover.cleanText;
     }
     let parsed = parseOfflineResponse(rawOutput, summaryTag);
     // 思维链：预设开启「线下标签解析」时从正文提取 <thinking> 标签；关闭时走模型原生 reasoning（官方默认行为）

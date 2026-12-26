@@ -340,6 +340,8 @@ export type BindingConfig = {
     qaApiConfigId?: string;
     /** Auxiliary API: used to translate reasoning/chain-of-thought text (global, not per-character) */
     reasoningTranslateApiConfigId?: string;
+    /** Auxiliary API: used as the "tool host" for offline chat tool calls (no character context) */
+    toolApiConfigId?: string;
 };
 
 // --- Chat Toolbox ---
