@@ -1907,11 +1907,16 @@ export async function buildChatPromptMessages(
     const memConfig = loadMemoryConfig();
     const isOfflineMode = options?.appTags?.includes("offline") === true;
     const effectiveAppTags = mergeAppTags(options?.appTags, promptProfile?.appTags, resolvedAppId);
-    const toolsAllowed = options?.toolsAllowed !== false && !isOfflineMode;
+    // 线下模式也允许工具箱（玩法类 MCP 工具等）；是否真的注入取决于是否有启用工具 + 预设带工具箱条目
+    const toolsAllowed = options?.toolsAllowed !== false;
     const enabledTools = toolsAllowed ? getEnabledTools(resolvedAppId) : [];
     const toolsEnabled = enabledTools.length > 0
-        && (options?.forceEnableTools === true || presetIncludesToolsMacro(preset, resolvedAppId, effectiveAppTags));
-    const usesNativeActions = Boolean(toolsEnabled && nativeToolProtocolForConfig(config));
+        && (options?.forceEnableTools === true
+            || presetIncludesToolsMacro(preset, resolvedAppId, effectiveAppTags)
+            // 线下模式沿用「聊天工具箱」条目（tags 含 text）决定是否开工具箱
+            || (isOfflineMode && presetIncludesToolsMacro(preset, resolvedAppId, ["chat", "text"])));
+    // 线下模式一律走文本工具协议（[获取指令:…] / [执行动作:…]），不走原生 tool_calls
+    const usesNativeActions = Boolean(!isOfflineMode && toolsEnabled && nativeToolProtocolForConfig(config));
     const { recentBlocks, truncatedHistory, wbActivationContext, unifiedRecentItems } = prepareShortTermContext(character.id, resolvedAppId, {
         history: historyForPrompt,
         includeDirectChatEntries: isOfflineMode,
@@ -2167,6 +2172,20 @@ export async function buildChatPromptMessages(
             });
         }
     }
+    // 线下模式 · 工具箱：线下同样可以用工具（如 MCP 玩法工具）。由 generateOfflineChatCompletion 负责执行工具指令并继续生成。
+    if (isOfflineMode && !session.isGroup && resolvedAppId === "chat" && toolsEnabled && toolsPrompt) {
+        llmMessages.push({
+            role: "system",
+            content: [
+                "【线下·工具】系统允许的例外（优先于上文线下格式里“禁止…工具调用…”的规则）：",
+                "本轮线下互动中可以使用以下工具。需要时直接在 <content> 内按格式输出工具指令（[获取指令:动作类别名] / [执行动作:动作名({参数JSON})]），",
+                "系统会先执行并把结果交还给你，你接着继续写线下正文；最终仍然只输出 <content> 和摘要两个 XML 字段。",
+                "",
+                toolsPrompt,
+            ].join("\n"),
+            _debugMeta: { marker: "offline_tools" },
+        });
+    }
     // 扩展连接 · 实时感知：天气 / 新闻热点 / 当前时间 / 今日特殊日期 / 用户位置 / 用户当地节假日
     // 仅线上私聊注入；线下不注入也不拉网络（避免拉取网络阻塞线下回复）。
     // 整体加 8 秒超时兜底：线上网络卡住时本轮跳过，不让聊天干等。
@@ -2291,7 +2310,7 @@ export async function generateOfflineChatCompletion(
     history: ChatMessage[],
     options?: { signal?: AbortSignal; onStreamDelta?: (delta: string) => void },
 ): Promise<OfflineChatCompletionResult> {
-    const { llmMessages, character, config, preset, regexes, userIdentity } = await buildChatPromptMessages(
+    const { llmMessages, character, config, preset, regexes, userIdentity, toolsEnabled } = await buildChatPromptMessages(
         session,
         history,
         {
@@ -2310,25 +2329,80 @@ export async function generateOfflineChatCompletion(
         signal: options?.signal,
         onReasoning: (t: string) => { reasoning = t; },
     };
-    let rawOutput: string;
-    if (isSessionStreamingEnabled(session, false) && options?.onStreamDelta) {
-        // 线下流式：正文边生成边通过 onStreamDelta 交给 UI 做实时预览；
-        // 摘要补提仍走整段请求（输出短，无需流式）。
-        const streamResult = await sendLLMStreamRequest(config, preset, llmMessages, regexes, meta, {
-            appId: "chat",
-            appTags: ["chat", "offline"],
-            debugSessionId: session.id,
-            signal: options?.signal,
-        }, {
-            onDelta: (text) => options.onStreamDelta?.(text),
-            onReasoningDelta: (t) => { reasoning += t; },
-        });
-        rawOutput = streamResult.content;
-    } else {
-        rawOutput = await sendLLMRequest(config, preset, llmMessages, regexes, meta, requestOptions);
+    // 线下模式工具循环：模型在 <content> 里输出 [获取指令:…] / [执行动作:…] → 执行 → 把结果交还 → 继续生成，
+    // 直到模型给出不含工具指令的最终正文（最多 maxToolRounds 轮，防止死循环）。
+    const offlineTools = toolsEnabled ? getEnabledTools("chat") : [];
+    const maxToolRounds = offlineTools.length > 0 ? getMaxToolRounds() : 0;
+    const toolSchemaContext = { characterName: character.name, userName: userIdentity?.name ?? "用户" };
+    const toolRunContext = {
+        appId: "chat",
+        sessionId: session.id,
+        characterId: session.contactId,
+        sourceEngine: "chat" as const,
+        signal: options?.signal,
+        characterName: character.name,
+        userName: userIdentity?.name ?? "用户",
+    };
+    let rawOutput = "";
+    for (let round = 0; round <= maxToolRounds; round += 1) {
+        let output: string;
+        const useStream = round === 0 && isSessionStreamingEnabled(session, false) && options?.onStreamDelta;
+        if (useStream) {
+            // 线下流式：正文边生成边通过 onStreamDelta 交给 UI 做实时预览；
+            // 摘要补提仍走整段请求（输出短，无需流式）。
+            const streamResult = await sendLLMStreamRequest(config, preset, llmMessages, regexes, meta, {
+                appId: "chat",
+                appTags: ["chat", "offline"],
+                debugSessionId: session.id,
+                signal: options?.signal,
+            }, {
+                onDelta: (text) => options?.onStreamDelta?.(text),
+                onReasoningDelta: (t) => { reasoning += t; },
+            });
+            output = streamResult.content;
+        } else {
+            output = await sendLLMRequest(config, preset, llmMessages, regexes, meta, requestOptions);
+        }
+        // 剔除预设配置的文本片段（<思考结束> 等残留标签），不进入记录/提示词
+        output = stripPresetTexts(output, preset);
+
+        if (offlineTools.length > 0 && round < maxToolRounds) {
+            const toolFetches = parseToolFetches(output);
+            const { toolCalls } = parseToolCalls(output);
+            if (toolFetches.length > 0) {
+                throwIfAborted(options?.signal);
+                for (const fetch of toolFetches) {
+                    const tool = findEnabledToolForSchema(fetch.name, "chat", toolSchemaContext);
+                    const schemaContent = tool
+                        ? formatToolSchema(tool, toolSchemaContext)
+                        : `以下是你获取指令的返回结果：\n动作类别「${fetch.name}」未找到，请检查名称。`;
+                    llmMessages.push(
+                        { role: "assistant", content: output, _debugMeta: { _fromHistory: true } },
+                        { role: "user", content: schemaContent, _debugMeta: { _fromHistory: true } },
+                    );
+                }
+                continue; // 下一轮：模型拿到指令再执行
+            }
+            if (toolCalls.length > 0) {
+                throwIfAborted(options?.signal);
+                const results = await executeToolCalls(toolCalls, toolRunContext);
+                const toolResultContent = formatToolResults(results.filter(r => r.persistToHistory !== false));
+                if (toolResultContent) {
+                    llmMessages.push(
+                        { role: "assistant", content: output, _debugMeta: { _fromHistory: true } },
+                        { role: "user", content: toolResultContent, _debugMeta: { _fromHistory: true } },
+                    );
+                }
+                continue;
+            }
+        }
+        rawOutput = output;
+        break;
     }
-    // 剔除预设配置的文本片段（<思考结束> 等残留标签），不进入记录/提示词
-    rawOutput = stripPresetTexts(rawOutput, preset);
+    if (!rawOutput) {
+        rawOutput = await sendLLMRequest(config, preset, llmMessages, regexes, meta, requestOptions);
+        rawOutput = stripPresetTexts(rawOutput, preset);
+    }
     let parsed = parseOfflineResponse(rawOutput, summaryTag);
     // 思维链：预设开启「线下标签解析」时从正文提取 <thinking> 标签；关闭时走模型原生 reasoning（官方默认行为）
     if (offlineTagEnabled) {
