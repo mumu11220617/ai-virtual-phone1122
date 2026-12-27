@@ -147,7 +147,24 @@ function normalizeNativeToolMessageAdjacency(messages: LlmRequestMessage[]): Llm
         if (consumed.has(i)) continue;
         const message = messages[i];
         if (message.role === "assistant" && message.toolCalls?.length) {
-            result.push(message);
+            // 助手带工具调用前若已有一条纯文本助手消息（流式正文被单独落库，工具调用走
+            // 「carrier」消息），两条相邻 assistant 在 OpenAI 协议里合法，但网关转
+            // Gemini 时会被拆成 model(text) + model(functionCall) 两个 turn，触发
+            // 400「function call turn comes immediately after a user turn...」。
+            // 合并回同一条 assistant（正文 + tool_calls），保留原顺序语义。
+            const prev = result[result.length - 1];
+            if (prev && prev.role === "assistant" && !prev.toolCalls?.length) {
+                result.pop();
+                const mergedContent = [prev.content, message.content].filter((text) => Boolean(text && text.trim())).join("\n");
+                result.push({
+                    ...message,
+                    content: mergedContent,
+                    reasoning: message.reasoning ?? prev.reasoning,
+                    openRouterReasoningDetails: message.openRouterReasoningDetails ?? prev.openRouterReasoningDetails,
+                });
+            } else {
+                result.push(message);
+            }
             for (const call of message.toolCalls) {
                 let found = -1;
                 for (let j = i + 1; j < messages.length; j += 1) {
