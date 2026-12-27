@@ -276,9 +276,13 @@ public class MainActivity extends Activity {
                 // 选图片 → 直接开相册（不再先落到「文件」列表）
                 if (wantsImage && launchGallery(multi)) return true;
                 // 其它文件（导入配置等）保持原来的文件选择
+                // accept=".json" 这类后缀写法不能直接当 MIME 给 Intent（会找不到任何应用，
+                // 弹「没有应用可执行此操作」）——没有 "/" 就退回 */*，让系统文件选择器自己过滤。
+                String mime = first.isEmpty() ? "*/*" : first;
+                if (!mime.contains("/")) mime = "*/*";
                 Intent i = new Intent(Intent.ACTION_GET_CONTENT);
                 i.addCategory(Intent.CATEGORY_OPENABLE);
-                i.setType(first.isEmpty() ? "*/*" : first);
+                i.setType(mime);
                 if (multi) {
                     i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
                 }
