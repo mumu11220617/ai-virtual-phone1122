@@ -5,7 +5,7 @@ const PDFJS_VERSION = "3.11.174"; // stable version available on cdnjs
 const PDFJS_CDN = `https://cdnjs.cloudflare.com/ajax/libs/pdf.js/${PDFJS_VERSION}`;
 let _pdfjsPromise: Promise<any> | null = null;
 
-function loadPdfjs(): Promise<any> {
+export function loadPdfjs(): Promise<any> {
     if (_pdfjsPromise) return _pdfjsPromise;
     _pdfjsPromise = new Promise((resolve, reject) => {
         if ((window as any).pdfjsLib) { resolve((window as any).pdfjsLib); return; }

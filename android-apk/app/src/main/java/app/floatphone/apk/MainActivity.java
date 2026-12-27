@@ -267,7 +267,7 @@ public class MainActivity extends Activity {
                         if (a == null || a.trim().isEmpty()) continue;
                         String s = a.toLowerCase(Locale.ROOT);
                         if (first.isEmpty()) first = s;
-                        if (s.startsWith("image") || s.equals("*/*")) wantsImage = true;
+                        if (s.startsWith("image/")) wantsImage = true;
                     }
                 }
                 boolean multi = params != null && params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE;

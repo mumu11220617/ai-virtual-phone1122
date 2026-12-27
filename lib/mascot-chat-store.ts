@@ -480,22 +480,30 @@ export function stopMascotGeneration() {
 export async function appendMascotMessage({
     text,
     images = [],
+    displayText,
 }: {
     text: string;
     images?: string[];
+    /** 气泡里展示的短文本（发了文件时隐藏正文里塞的附件全文）；发给模型的仍是 text */
+    displayText?: string;
 }): Promise<boolean> {
     await hydrateMascotChat();
     const trimmed = text.trim();
     if ((!trimmed && images.length === 0) || isThinking) return false;
 
-    const userMsg: MascotMsg = images.length > 0
-        ? { role: "user", text: trimmed, images, createdAt: new Date().toISOString() }
-        : { role: "user", text: trimmed, createdAt: new Date().toISOString() };
+    const userMsg: MascotMsg = {
+        role: "user",
+        text: trimmed,
+        createdAt: new Date().toISOString(),
+        ...(images.length > 0 ? { images } : {}),
+        ...(displayText !== undefined ? { displayText } : {}),
+    };
     const shouldAutoTitle = !messages.some((msg) => msg.role === "user");
     const workingMessages = normalizeMessages([...messages, userMsg]);
     if (shouldAutoTitle && activeSessionId) {
+        const titleSource = (displayText ?? trimmed).trim();
         sessions = sessions.map((session) => session.id === activeSessionId
-            ? { ...session, title: autoMascotSessionTitle(trimmed || "（图片）") }
+            ? { ...session, title: autoMascotSessionTitle(titleSource || "（图片）") }
             : session);
     }
     publishMessages(workingMessages);
@@ -721,13 +729,15 @@ export async function generateMascotReply({
 export async function sendMascotMessage({
     text,
     images = [],
+    displayText,
     context = getMascotContext(),
 }: {
     text: string;
     images?: string[];
+    displayText?: string;
     context?: MascotPageContext;
 }): Promise<void> {
-    const accepted = await appendMascotMessage({ text, images });
+    const accepted = await appendMascotMessage({ text, images, displayText });
     if (accepted) await generateMascotReply({ context });
 }
 

@@ -34,6 +34,7 @@ import {
   subscribeMascotSettings,
 } from "@/lib/mascot-settings";
 import type { MascotMsg } from "@/lib/mascot-engine";
+import { extractMascotDocFromFile, type MascotExtractedDoc } from "@/lib/mascot-file-extract";
 import {
   NINE_SLICE_CALIBRATION_EVENT,
   type NineSliceCalibrationEventDetail,
@@ -612,6 +613,8 @@ export function MascotFloat() {
   const [moduleDrawerOpen, setModuleDrawerOpen] = useState(false);
   // 待发送图片（media-store:// 引用列表）
   const [pendingImages, setPendingImages] = useState<string[]>([]);
+  // 待发送文件（已提取成纯文本）
+  const [pendingDocs, setPendingDocs] = useState<MascotExtractedDoc[]>([]);
   // ref → blob object URL 缓存，渲染预览用
   const [imagePreviewCache, setImagePreviewCache] = useState<Record<string, string>>({});
   const [previewImageUrl, setPreviewImageUrl] = useState<string | null>(null);
@@ -705,6 +708,21 @@ export function MascotFloat() {
       setPendingImages((prev) => [...prev, ...refs].slice(0, 4));
     }
   }, [compressImageToBlob]);
+
+  const handlePickDocs = useCallback(async (files: File[] | FileList | null) => {
+    if (!files || files.length === 0) return;
+    const pickedFiles = Array.from(files).slice(0, 4);
+    const added: MascotExtractedDoc[] = [];
+    for (const file of pickedFiles) {
+      try {
+        added.push(await extractMascotDocFromFile(file));
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        window.dispatchEvent(new CustomEvent("global-notice", { detail: `读取「${file.name}」失败：${message}` }));
+      }
+    }
+    if (added.length > 0) setPendingDocs((prev) => [...prev, ...added].slice(0, 4));
+  }, []);
 
   // 缺失的预览懒加载：发现没缓存的 ref → 加载 blob → 生成 object URL
   useEffect(() => {
@@ -1089,12 +1107,23 @@ export function MascotFloat() {
   // ── Unified send handler, shared with the full chat-room assistant ──
   const handleSend = useCallback(async () => {
     const text = chatInput.trim();
-    if ((!text && pendingImages.length === 0) || isThinking) return;
+    if ((!text && pendingImages.length === 0 && pendingDocs.length === 0) || isThinking) return;
     setChatInput("");
     const images = pendingImages;
+    const docs = pendingDocs;
     setPendingImages([]);
-    await sendMascotMessage({ text, images, context });
-  }, [chatInput, isThinking, context, pendingImages]);
+    setPendingDocs([]);
+    const docBlocks = docs.map((doc) => [
+      `【附件文件：${doc.name}】`,
+      doc.text,
+      doc.truncated ? `（文件太长，这里只截了前 ${doc.text.length} 字，原文共 ${doc.totalChars} 字）` : null,
+      "【附件文件结束】",
+    ].filter(Boolean).join("\n"));
+    const fullText = [...docBlocks, text].filter(Boolean).join("\n\n");
+    const attachmentLine = docs.length > 0 ? `📄 ${docs.map((doc) => doc.name).join("、")}` : "";
+    const displayText = [text, attachmentLine].filter(Boolean).join("\n");
+    await sendMascotMessage({ text: fullText, images, displayText: displayText || undefined, context });
+  }, [chatInput, isThinking, context, pendingImages, pendingDocs]);
 
   // Select a module from grid (show teleport confirmation)
   const handleModuleSelect = useCallback((moduleId: string) => {
@@ -2267,7 +2296,38 @@ export function MascotFloat() {
                         })}
                       </div>
                     )}
+                    {pendingDocs.length > 0 && (
+                    <div className="mascot-pending-images">
+                      {pendingDocs.map((doc, idx) => (
+                        <div key={`${doc.name}-${idx}`} className="mascot-pending-image-item" style={{ width: "auto", maxWidth: 150, padding: "0 6px", display: "flex", alignItems: "center", gap: 4, fontSize: 12 }} title={`${doc.name} · ${doc.totalChars} 字`}>
+                          <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: 96 }}>📄 {doc.name}</span>
+                          <button type="button" onClick={() => setPendingDocs((arr) => arr.filter((_, i) => i !== idx))} aria-label="删除" style={{ position: "static", width: 18, height: 18, marginLeft: 2 }}>✕</button>
+                        </div>
+                      ))}
+                    </div>
+                    )}
                     <div className="mascot-chat-row">
+	                      <label
+	                        className="mascot-chat-attach"
+	                        aria-disabled={isThinking || pendingDocs.length >= 4}
+	                        title={pendingDocs.length >= 4 ? "最多 4 个文件" : "发送文件（PDF / Word / TXT 等）"}
+	                        onClick={(e) => {
+	                          if (isThinking || pendingDocs.length >= 4) { e.preventDefault(); return; }
+	                        }}
+	                      >
+	                        📄
+	                        <input
+	                          type="file"
+	                          accept="*/*"
+	                          multiple
+	                          className="mascot-chat-attach-input"
+	                          onChange={(e) => {
+	                            const files = e.currentTarget.files ? Array.from(e.currentTarget.files) : [];
+	                            e.currentTarget.value = "";
+	                            void handlePickDocs(files);
+	                          }}
+	                        />
+	                      </label>
 	                      <label
 	                        className="mascot-chat-attach"
 	                        aria-disabled={isThinking || pendingImages.length >= 4}
@@ -2375,7 +2435,38 @@ export function MascotFloat() {
 	                          })}
 	                        </div>
 	                      )}
+                      {pendingDocs.length > 0 && (
+                      <div className="mascot-pending-images">
+                        {pendingDocs.map((doc, idx) => (
+                          <div key={`${doc.name}-${idx}`} className="mascot-pending-image-item" style={{ width: "auto", maxWidth: 150, padding: "0 6px", display: "flex", alignItems: "center", gap: 4, fontSize: 12 }} title={`${doc.name} · ${doc.totalChars} 字`}>
+                            <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: 96 }}>📄 {doc.name}</span>
+                            <button type="button" onClick={() => setPendingDocs((arr) => arr.filter((_, i) => i !== idx))} aria-label="删除" style={{ position: "static", width: 18, height: 18, marginLeft: 2 }}>✕</button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                       <div className="mascot-chat-row">
+	                        <label
+	                          className="mascot-chat-attach"
+	                          aria-disabled={isThinking || pendingDocs.length >= 4}
+	                          title={pendingDocs.length >= 4 ? "最多 4 个文件" : "发送文件（PDF / Word / TXT 等）"}
+	                          onClick={(e) => {
+	                            if (isThinking || pendingDocs.length >= 4) { e.preventDefault(); return; }
+	                          }}
+	                        >
+	                          📄
+	                          <input
+	                            type="file"
+	                            accept="*/*"
+	                            multiple
+	                            className="mascot-chat-attach-input"
+	                            onChange={(e) => {
+	                              const files = e.currentTarget.files ? Array.from(e.currentTarget.files) : [];
+	                              e.currentTarget.value = "";
+	                              void handlePickDocs(files);
+	                            }}
+	                          />
+	                        </label>
 	                        <label
 	                          className="mascot-chat-attach"
 	                          aria-disabled={isThinking || pendingImages.length >= 4}

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { CSSProperties, PointerEvent as ReactPointerEvent, ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { AlertCircle, ChevronLeft, Code, Image as ImageIcon, MessageSquare, MoreHorizontal, RotateCcw, Sparkles, Trash2, UserRound } from "lucide-react";
+import { AlertCircle, ChevronLeft, Code, FileText, Image as ImageIcon, MessageSquare, MoreHorizontal, RotateCcw, Sparkles, Trash2, UserRound } from "lucide-react";
 import { PageShell } from "@/components/ui/page-shell";
 import { ConfirmDialog } from "@/components/ui/modal";
 import { MediaPreviewOverlay } from "@/components/chat/media-preview-overlay";
@@ -28,6 +28,7 @@ import {
     switchMascotSession,
 } from "@/lib/mascot-chat-store";
 import type { MascotMsg } from "@/lib/mascot-engine";
+import { extractMascotDocFromFile, type MascotExtractedDoc } from "@/lib/mascot-file-extract";
 import { getMascotContext, subscribeMascotContext } from "@/lib/mascot-context";
 import {
     DEFAULT_MASCOT_AVATAR,
@@ -462,6 +463,7 @@ export function MascotChatRoom({ onBack, onDeleted }: MascotChatRoomProps) {
     const [backgroundUrl, setBackgroundUrl] = useState("");
     const [inputText, setInputText] = useState("");
     const [pendingImages, setPendingImages] = useState<string[]>([]);
+    const [pendingDocs, setPendingDocs] = useState<MascotExtractedDoc[]>([]);
     const [imagePreviewCache, setImagePreviewCache] = useState<Record<string, string>>({});
     const [showEmojiPanel, setShowEmojiPanel] = useState(false);
     const [showInfo, setShowInfo] = useState(false);
@@ -665,6 +667,23 @@ export function MascotChatRoom({ onBack, onDeleted }: MascotChatRoomProps) {
         }
     }, []);
 
+    const handlePickDocs = useCallback(async (files: File[] | FileList | null) => {
+        if (!files || files.length === 0) return;
+        const picked = Array.from(files).slice(0, 4);
+        const added: MascotExtractedDoc[] = [];
+        for (const file of picked) {
+            try {
+                added.push(await extractMascotDocFromFile(file));
+            } catch (error) {
+                const message = error instanceof Error ? error.message : String(error);
+                window.dispatchEvent(new CustomEvent("global-notice", { detail: `读取「${file.name}」失败：${message}` }));
+            }
+        }
+        if (added.length > 0) {
+            setPendingDocs((prev) => [...prev, ...added].slice(0, 4));
+        }
+    }, []);
+
     const resizeTextarea = () => {
         const ta = textareaRef.current;
         if (!ta) return;
@@ -686,13 +705,25 @@ export function MascotChatRoom({ onBack, onDeleted }: MascotChatRoomProps) {
             return;
         }
         const text = inputText.trim();
-        if (!text && pendingImages.length === 0) return;
+        if (!text && pendingImages.length === 0 && pendingDocs.length === 0) return;
         setInputText("");
         textareaRef.current?.style.setProperty("height", "auto");
         const images = pendingImages;
+        const docs = pendingDocs;
         setPendingImages([]);
+        setPendingDocs([]);
         setShowEmojiPanel(false);
-        await sendMascotMessage({ text, images, context });
+        // 文件正文塞进发给模型的 text；气泡只显示摘要（displayText）
+        const docBlocks = docs.map((doc) => [
+            `【附件文件：${doc.name}】`,
+            doc.text,
+            doc.truncated ? `（文件太长，这里只截了前 ${doc.text.length} 字，原文共 ${doc.totalChars} 字）` : null,
+            "【附件文件结束】",
+        ].filter(Boolean).join("\n"));
+        const fullText = [...docBlocks, text].filter(Boolean).join("\n\n");
+        const attachmentLine = docs.length > 0 ? `📄 ${docs.map((doc) => doc.name).join("、")}` : "";
+        const displayText = [text, attachmentLine].filter(Boolean).join("\n");
+        await sendMascotMessage({ text: fullText, images, displayText: displayText || undefined, context });
     };
 
     const handleGenerateReply = async () => {
@@ -987,6 +1018,36 @@ export function MascotChatRoom({ onBack, onDeleted }: MascotChatRoomProps) {
                     color: #fff;
                     font-size: 12px;
                 }
+                .mascot-pending-doc {
+                    display: inline-flex;
+                    align-items: center;
+                    gap: 4px;
+                    height: 34px;
+                    padding: 0 6px 0 10px;
+                    border-radius: 10px;
+                    background: var(--c-input);
+                    color: var(--c-text);
+                    font-size: 12px;
+                    flex: 0 0 auto;
+                    max-width: 180px;
+                }
+                .mascot-pending-doc-name {
+                    overflow: hidden;
+                    text-overflow: ellipsis;
+                    white-space: nowrap;
+                    max-width: 110px;
+                }
+                .mascot-pending-doc button {
+                    width: 20px;
+                    height: 20px;
+                    border: none;
+                    border-radius: 10px;
+                    background: transparent;
+                    color: var(--c-text);
+                    opacity: 0.6;
+                    font-size: 14px;
+                    line-height: 1;
+                }
             `}</style>
 
             <header className="page-header chat-room-main-pane" data-ui="header">
@@ -1108,8 +1169,15 @@ export function MascotChatRoom({ onBack, onDeleted }: MascotChatRoomProps) {
             </div>
 
             <div className="chat-input-bar chat-room-main-pane flex flex-col" data-ui="input">
-                {pendingImages.length > 0 && (
+                {(pendingImages.length > 0 || pendingDocs.length > 0) && (
                     <div className="mascot-pending-strip">
+                        {pendingDocs.map((doc, idx) => (
+                            <div key={`${doc.name}-${idx}`} className="mascot-pending-doc" title={`${doc.name} · ${doc.totalChars} 字`}>
+                                <FileText size={14} strokeWidth={1.8} />
+                                <span className="mascot-pending-doc-name">{doc.name}</span>
+                                <button type="button" aria-label={`移除 ${doc.name}`} onClick={() => setPendingDocs((prev) => prev.filter((_, i) => i !== idx))}>×</button>
+                            </div>
+                        ))}
                         {pendingImages.map((ref, idx) => {
                             const url = imagePreviewCache[ref];
                             return (
@@ -1156,6 +1224,27 @@ export function MascotChatRoom({ onBack, onDeleted }: MascotChatRoomProps) {
                 <div className="chat-input-actions">
                     <label
                         className="ui-bare-btn text-[var(--c-text)]"
+                        aria-disabled={chat.isThinking || pendingDocs.length >= 4}
+                        title={pendingDocs.length >= 4 ? "最多 4 个文件" : "发送文件（PDF / Word / TXT 等）"}
+                        onClick={(event) => {
+                            if (chat.isThinking || pendingDocs.length >= 4) event.preventDefault();
+                        }}
+                    >
+                        <FileText size={23} strokeWidth={1.5} />
+                        <input
+                            type="file"
+                            accept="*/*"
+                            multiple
+                            className="hidden"
+                            onChange={(event) => {
+                                const files = event.currentTarget.files ? Array.from(event.currentTarget.files) : [];
+                                event.currentTarget.value = "";
+                                void handlePickDocs(files);
+                            }}
+                        />
+                    </label>
+                    <label
+                        className="ui-bare-btn text-[var(--c-text)]"
                         aria-disabled={chat.isThinking || pendingImages.length >= 4}
                         title={pendingImages.length >= 4 ? "最多 4 张图" : "添加图片"}
                         onClick={(event) => {
@@ -1186,7 +1275,7 @@ export function MascotChatRoom({ onBack, onDeleted }: MascotChatRoomProps) {
                     <button
                         type="button"
                         onClick={() => void handleSend()}
-                        disabled={!chat.isThinking && !inputText.trim() && pendingImages.length === 0}
+                        disabled={!chat.isThinking && !inputText.trim() && pendingImages.length === 0 && pendingDocs.length === 0}
                         className="ui-bare-btn text-[var(--c-text)]"
                         aria-label={chat.isThinking ? "停止生成" : "发送"}
                     >
