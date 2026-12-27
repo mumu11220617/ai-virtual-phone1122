@@ -16,6 +16,8 @@ import { SettingsContext } from "../phone-settings-app";
 import { BottomSheet, ConfirmDialog, TextExpandModal } from "@/components/ui/modal";
 import { SwipeActionRow, useSwipeActions } from "@/components/ui/swipe-actions";
 import { notifyMascotPageContext } from "@/lib/mascot-events";
+import { extractMascotDocFromFile } from "@/lib/mascot-file-extract";
+import { parseWorldBookFromPlainText } from "@/lib/worldbook-text-import";
 
 export function WorldBookManager({ isActive = true }: { isActive?: boolean } = {}) {
     const [books, setBooks] = useState<WorldBookConfig[]>([]);
@@ -256,7 +258,7 @@ export function WorldBookManager({ isActive = true }: { isActive?: boolean } = {
                     className="inline-flex h-10 items-center justify-center gap-1.5 whitespace-nowrap rounded-[20px] border border-black/10 bg-white px-4 text-xs font-bold text-gray-800 shadow-sm transition-all hover:bg-gray-50 hover:shadow-md active:scale-95 focus:outline-none"
                 >
                     <Upload size={15} strokeWidth={1.8} />
-                    <span>导入世界书</span>
+                    <span>{importing ? "解析中…" : "导入世界书"}</span>
                 </button>
                 <button
                     type="button"
@@ -286,31 +288,54 @@ export function WorldBookManager({ isActive = true }: { isActive?: boolean } = {
         }
     };
 
-    const handleImport = (e: React.ChangeEvent<HTMLInputElement>) => {
-        const file = e.target.files?.[0];
-        if (!file) return;
+    const [importing, setImporting] = useState(false);
 
-        const reader = new FileReader();
-        reader.onload = (event) => {
-            try {
-                const text = event.target?.result as string;
-                const parsed = parseWorldBookFromJson(text);
-                if (parsed) {
-                    persist([parsed, ...books]);
-                    setActiveBookId(parsed.id);
-                } else {
-                    setImportError("无法解析世界书文件，格式不正确。");
-                }
-            } catch (e) {
-                if (e instanceof Error && e.message === UNSUPPORTED_IMPORT_FORMAT) {
-                    setImportError("不支持该世界书格式");
-                } else {
-                    setImportError("无法解析世界书文件，格式不正确。");
-                }
-            }
-        };
-        reader.readAsText(file);
+    const handleImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
+        const file = e.target.files?.[0];
         if (fileInputRef.current) fileInputRef.current.value = "";
+        if (!file) return;
+        const ext = (file.name.lastIndexOf(".") >= 0 ? file.name.slice(file.name.lastIndexOf(".") + 1) : "").toLowerCase();
+        setImportError(null);
+
+        if (!ext || ext === "json") {
+            const reader = new FileReader();
+            reader.onload = (event) => {
+                try {
+                    const text = event.target?.result as string;
+                    const parsed = parseWorldBookFromJson(text);
+                    if (parsed) {
+                        persist([parsed, ...books]);
+                        setActiveBookId(parsed.id);
+                    } else {
+                        setImportError("无法解析世界书文件，格式不正确。");
+                    }
+                } catch (err) {
+                    if (err instanceof Error && err.message === UNSUPPORTED_IMPORT_FORMAT) {
+                        setImportError("不支持该世界书格式");
+                    } else {
+                        setImportError("无法解析世界书文件，格式不正确。");
+                    }
+                }
+            };
+            reader.readAsText(file);
+            return;
+        }
+
+        // 非 JSON：当成普通文档（txt / md / pdf / docx / rtf …）提取文字再自动分条
+        setImporting(true);
+        try {
+            const doc = await extractMascotDocFromFile(file, { maxChars: 200000 });
+            const parsed = parseWorldBookFromPlainText(doc.text, file.name);
+            persist([parsed, ...books]);
+            setActiveBookId(parsed.id);
+            window.dispatchEvent(new CustomEvent("global-notice", {
+                detail: `已导入「${parsed.name}」：共 ${parsed.entries.length} 条${doc.truncated ? "（文件较长，只取了前 20 万字）" : ""}`,
+            }));
+        } catch (err) {
+            setImportError(err instanceof Error ? err.message : "读取文件失败");
+        } finally {
+            setImporting(false);
+        }
     };
 
     const handleExport = async (book: WorldBookConfig) => {
@@ -472,7 +497,7 @@ export function WorldBookManager({ isActive = true }: { isActive?: boolean } = {
 
     return (
         <div ref={wbContainerRef} className="flex flex-col gap-5 h-full">
-            <input type="file" accept=".json" className="hidden" ref={fileInputRef} onChange={handleImport} />
+            <input type="file" accept=".json,.txt,.md,.pdf,.docx,.rtf" className="hidden" ref={fileInputRef} onChange={handleImport} />
             <input type="file" accept=".json" className="hidden" ref={entryFileInputRef} onChange={handleEntryImportFile} />
             {viewMode === "list" ? (
                 <>

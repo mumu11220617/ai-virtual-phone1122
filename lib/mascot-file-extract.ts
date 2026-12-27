@@ -190,7 +190,11 @@ function readRtf(text: string): string {
         .replace(/\\\r?\n/g, "\n");
 }
 
-export async function extractMascotDocFromFile(file: File): Promise<MascotExtractedDoc> {
+export async function extractMascotDocFromFile(
+    file: File,
+    options?: { maxChars?: number },
+): Promise<MascotExtractedDoc> {
+    const maxChars = options?.maxChars && options.maxChars > 0 ? options.maxChars : MASCOT_DOC_MAX_CHARS;
     const ext = getExt(file.name);
     if (file.type.startsWith("image/") || IMAGE_EXTS.has(ext)) {
         throw new Error("这是图片，请用相册按钮（📎）发给我");
@@ -228,10 +232,10 @@ export async function extractMascotDocFromFile(file: File): Promise<MascotExtrac
     const text = tidy(raw);
     if (!text) throw new Error("这个文件里没有可以读取的文字（可能是扫描件/图片型 PDF）");
     const totalChars = text.length;
-    const truncated = totalChars > MASCOT_DOC_MAX_CHARS;
+    const truncated = totalChars > maxChars;
     return {
         name: file.name,
-        text: truncated ? text.slice(0, MASCOT_DOC_MAX_CHARS) : text,
+        text: truncated ? text.slice(0, maxChars) : text,
         truncated,
         totalChars,
     };
