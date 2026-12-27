@@ -152,19 +152,27 @@ function normalizeNativeToolMessageAdjacency(messages: LlmRequestMessage[]): Llm
             // Gemini 时会被拆成 model(text) + model(functionCall) 两个 turn，触发
             // 400「function call turn comes immediately after a user turn...」。
             // 合并回同一条 assistant（正文 + tool_calls），保留原顺序语义。
-            const prev = result[result.length - 1];
-            if (prev && prev.role === "assistant" && !prev.toolCalls?.length) {
+            // 一条回复可能被拆成多条 assistant 气泡（splitAndSaveAIMessages），工具调用前
+            // 可能连着好几条纯文本 assistant —— 全部并入同一条，否则网关仍会拆出
+            // model(text) → model(functionCall) 的非法相邻 turn。
+            const mergedTexts: string[] = [];
+            let inheritedReasoning = message.reasoning;
+            let inheritedDetails = message.openRouterReasoningDetails;
+            while (result.length > 0) {
+                const prev = result[result.length - 1];
+                if (!prev || prev.role !== "assistant" || prev.toolCalls?.length) break;
                 result.pop();
-                const mergedContent = [prev.content, message.content].filter((text) => Boolean(text && text.trim())).join("\n");
-                result.push({
-                    ...message,
-                    content: mergedContent,
-                    reasoning: message.reasoning ?? prev.reasoning,
-                    openRouterReasoningDetails: message.openRouterReasoningDetails ?? prev.openRouterReasoningDetails,
-                });
-            } else {
-                result.push(message);
+                if (prev.content && prev.content.trim()) mergedTexts.unshift(prev.content);
+                inheritedReasoning = inheritedReasoning ?? prev.reasoning;
+                inheritedDetails = inheritedDetails ?? prev.openRouterReasoningDetails;
             }
+            if (message.content && message.content.trim()) mergedTexts.push(message.content);
+            result.push({
+                ...message,
+                content: mergedTexts.join("\n"),
+                reasoning: inheritedReasoning,
+                openRouterReasoningDetails: inheritedDetails,
+            });
             for (const call of message.toolCalls) {
                 let found = -1;
                 for (let j = i + 1; j < messages.length; j += 1) {
@@ -219,6 +227,48 @@ function markSystemContentAsNonUserSpeech(content: string | LLMContentPart[]): s
     const body = content.trim();
     if (!body) return content;
     return `${MID_SYSTEM_AS_USER_OPEN}\n${body}\n${MID_SYSTEM_AS_USER_CLOSE}`;
+}
+
+/**
+ * 走 OpenAI 兼容网关但后端其实是 Gemini/Claude 的配置：这些上游对「functionCall 必须
+ * 紧跟 user 或 functionResponse turn」校验极严，而网关会把历史逐条转过去、不帮忙
+ * 合并相邻的 model turn —— 历史里只要有一条 assistant(toolCalls) 前面挨着别的
+ * assistant 正文，就会整轮 400（请确保 function call turn comes immediately after ...）。
+ * 这里把「历史」里的工具轮全部降级成纯文本（只保留本轮正在进行的工具轮原生格式），
+ * 从根上避免被网关拼出非法 turn 序列。
+ */
+function flattenHistoricalToolTurnsForStrictGateways(messages: LlmRequestMessage[]): LlmRequestMessage[] {
+    let keepFrom = -1;
+    for (let i = messages.length - 1; i >= 0; i -= 1) {
+        const message = messages[i];
+        if (message.role !== "assistant" || !message.toolCalls?.length) continue;
+        const after = messages.slice(i + 1);
+        const hasAllResults = message.toolCalls.every((call) =>
+            after.some((item) => item.role === "tool" && item.toolCallId === call.id));
+        if (hasAllResults) keepFrom = i;
+        break;
+    }
+    return messages.map((message, index) => {
+        if (keepFrom >= 0 && index >= keepFrom) return message;
+        if (message.role === "tool") {
+            return {
+                role: "user" as const,
+                content: `[tool_result name="${message.name}"]\n${message.content}`,
+                marker: message.marker ? `${message.marker} | protocol:flattened-tool-history` : "protocol:flattened-tool-history",
+            };
+        }
+        if (message.role === "assistant" && message.toolCalls?.length) {
+            const callLines = message.toolCalls
+                .map((call) => `[tool_call name="${call.name}"] ${JSON.stringify(call.args)}`)
+                .join("\n");
+            return {
+                role: "assistant" as const,
+                content: [message.content, callLines].filter(Boolean).join("\n"),
+                marker: message.marker ? `${message.marker} | protocol:flattened-tool-history` : "protocol:flattened-tool-history",
+            };
+        }
+        return message;
+    });
 }
 
 function ensureProviderHasUserMessage(messages: LlmRequestMessage[]): LlmRequestMessage[] {
@@ -332,11 +382,14 @@ export function buildProviderRequest(
     // 图像识别关闭时的总闸：无论哪条路径塞入了 image_url part，一律降级为
     // "[图片]" 文本，避免不支持视觉的模型（如 DeepSeek）收到 multipart 返回 400。
     const guardedMessages = config.enableImageRecognition === true ? messages : stripVisionParts(messages);
-    const providerMessages = markMidHistorySystemBlocks(
+    let providerMessages = markMidHistorySystemBlocks(
         ensureProviderHasUserMessage(normalizeNativeToolMessageAdjacency(guardedMessages)),
         providerKind,
         config.defaultModel,
     );
+    if (providerKind === "openai-compatible" && looksLikeGeminiOrClaudeModel(config.defaultModel)) {
+        providerMessages = flattenHistoricalToolTurnsForStrictGateways(providerMessages);
+    }
 
     if (providerKind === "anthropic") {
         return buildAnthropicRequest(config, preset, baseUrl, providerMessages, options);
