@@ -126,6 +126,10 @@ export function ExtraTheatreApp({ onClose, initialCharacterId }: ExtraAppProps) 
   const [searchQuery, setSearchQuery] = useState("");
   const [workFilter, setWorkFilter] = useState<string>("all"); // all | fav | 分类名
 
+  // 就地编辑某一节的「要求」文案
+  const [editingReqChapterId, setEditingReqChapterId] = useState<string | null>(null);
+  const [reqEditDraft, setReqEditDraft] = useState("");
+
   // 这篇番外的设置（预设/世界书/API/字数档）就地编辑
   const [configEditOpen, setConfigEditOpen] = useState(false);
   const [cfTier, setCfTier] = useState<ExtraWordTier>("5k");
@@ -1496,8 +1500,52 @@ export function ExtraTheatreApp({ onClose, initialCharacterId }: ExtraAppProps) 
                 <X size={13} />
               </button>
             </div>
-            {chapter.requirement ? (
-              <div className="extra-chapter-req">要求：{chapter.requirement}</div>
+            {editingReqChapterId === chapter.id ? (
+              <div className="extra-chapter-req extra-chapter-req-edit">
+                <textarea
+                  className="extra-textarea"
+                  rows={4}
+                  value={reqEditDraft}
+                  placeholder="这一节的要求…"
+                  onChange={(event) => setReqEditDraft(event.target.value)}
+                />
+                <div className="extra-req-edit-actions">
+                  <button
+                    type="button"
+                    className="extra-filter-chip"
+                    onClick={() => { setEditingReqChapterId(null); setReqEditDraft(""); }}
+                  >
+                    取消
+                  </button>
+                  <button
+                    type="button"
+                    className="extra-primary-btn extra-req-edit-save"
+                    onClick={() => {
+                      updateExtraChapter(chapter.id, { requirement: reqEditDraft.trim() });
+                      setEditingReqChapterId(null);
+                      setReqEditDraft("");
+                      setVersion((v) => v + 1);
+                    }}
+                  >
+                    保存
+                  </button>
+                </div>
+              </div>
+            ) : chapter.requirement ? (
+              <div className="extra-chapter-req">
+                <span className="extra-chapter-req-text">要求：{chapter.requirement}</span>
+                {!generating ? (
+                  <button
+                    type="button"
+                    className="extra-req-edit-btn"
+                    aria-label="编辑这一节的要求"
+                    title="编辑这一节的要求"
+                    onClick={() => { setEditingReqChapterId(chapter.id); setReqEditDraft(chapter.requirement); }}
+                  >
+                    <Pencil size={12} />
+                  </button>
+                ) : null}
+              </div>
             ) : null}
             {activeWork.mode === "html" ? (
               <iframe

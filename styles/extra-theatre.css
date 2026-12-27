@@ -945,3 +945,46 @@
   -webkit-user-select: none;
   user-select: none;
 }
+
+
+/* 章节「要求」可编辑 */
+.extra-chapter-req {
+  position: relative;
+}
+.extra-chapter-req-text {
+  display: block;
+  padding-right: 26px;
+}
+.extra-req-edit-btn {
+  position: absolute;
+  top: 4px;
+  right: 6px;
+  width: 24px;
+  height: 24px;
+  border: none;
+  border-radius: 12px;
+  background: transparent;
+  color: inherit;
+  opacity: 0.55;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.extra-req-edit-btn:active {
+  opacity: 1;
+  background: rgba(0, 0, 0, 0.06);
+}
+.extra-chapter-req-edit {
+  opacity: 1;
+}
+.extra-req-edit-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 8px;
+}
+.extra-req-edit-save {
+  padding: 6px 14px;
+  font-size: calc(12px * var(--app-text-scale, 1));
+}
