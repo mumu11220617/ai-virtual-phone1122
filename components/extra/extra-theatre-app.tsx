@@ -126,6 +126,16 @@ export function ExtraTheatreApp({ onClose, initialCharacterId }: ExtraAppProps) 
   const [searchQuery, setSearchQuery] = useState("");
   const [workFilter, setWorkFilter] = useState<string>("all"); // all | fav | 分类名
 
+  // 这篇番外的设置（预设/世界书/API/字数档）就地编辑
+  const [configEditOpen, setConfigEditOpen] = useState(false);
+  const [cfTier, setCfTier] = useState<ExtraWordTier>("5k");
+  const [cfAutoTopUp, setCfAutoTopUp] = useState(true);
+  const [cfMemory, setCfMemory] = useState(true);
+  const [cfPresetId, setCfPresetId] = useState("");
+  const [cfApiId, setCfApiId] = useState("");
+  const [cfWbMode, setCfWbMode] = useState<"follow" | "custom">("follow");
+  const [cfWbIds, setCfWbIds] = useState<string[]>([]);
+
   // 作品信息编辑弹窗
   const [editingWorkId, setEditingWorkId] = useState<string | null>(null);
   const [editTitle, setEditTitle] = useState("");
@@ -316,6 +326,36 @@ export function ExtraTheatreApp({ onClose, initialCharacterId }: ExtraAppProps) 
     setView("write");
     setVersion((v) => v + 1);
   }, []);
+
+  const openWorkConfigEditor = useCallback((work: ExtraWork) => {
+    const cfg = work.config || {};
+    setCfTier(cfg.wordTier || "5k");
+    setCfAutoTopUp(cfg.autoTopUp !== false);
+    setCfMemory(cfg.memoryEnabled !== false);
+    setCfPresetId(cfg.presetId || "");
+    setCfApiId(cfg.apiConfigId || "");
+    const customIds = Array.isArray(cfg.worldBookIds) ? cfg.worldBookIds : null;
+    setCfWbMode(customIds ? "custom" : "follow");
+    setCfWbIds(customIds || []);
+    setConfigEditOpen(true);
+  }, []);
+
+  const saveWorkConfig = useCallback((work: ExtraWork) => {
+    const prevPreset = work.config.presetId || "";
+    updateExtraWork(work.id, {
+      config: {
+        wordTier: cfTier,
+        autoTopUp: cfAutoTopUp,
+        memoryEnabled: cfMemory,
+        presetId: cfPresetId || null,
+        presetPromptIds: cfPresetId === prevPreset ? (work.config.presetPromptIds ?? null) : null,
+        apiConfigId: cfApiId || null,
+        worldBookIds: cfWbMode === "follow" ? null : cfWbIds,
+      },
+    });
+    setConfigEditOpen(false);
+    setVersion((v) => v + 1);
+  }, [cfTier, cfAutoTopUp, cfMemory, cfPresetId, cfApiId, cfWbMode, cfWbIds]);
 
   const handleStartNew = () => {
     if (!characterId) return;
@@ -1414,6 +1454,14 @@ export function ExtraTheatreApp({ onClose, initialCharacterId }: ExtraAppProps) 
           <div className="extra-hint-text" style={{ marginTop: 4 }}>
             实际使用：预设「{resolvedContext.presetName}」({resolvedContext.promptEnabledCount} 条提示词) · 世界书 {resolvedContext.worldBookCount} 本{resolvedContext.worldBookCount > 0 ? `（${resolvedContext.worldBookNames.slice(0, 2).join("、")}${resolvedContext.worldBookCount > 2 ? "…" : ""}）` : ""} · 角色卡「{resolvedContext.characterName}」({resolvedContext.characterCardChars} 字)
           </div>
+          <button
+            type="button"
+            className="extra-link-btn"
+            style={{ marginTop: 4 }}
+            onClick={() => openWorkConfigEditor(activeWork)}
+          >
+            改这篇的设置（预设 / 世界书 / API / 字数档）
+          </button>
           {summaryBusy ? <div className="extra-hint-text" style={{ marginTop: 4 }}>{summaryBusy}</div> : null}
           {(activeWork.summaries || []).length > 0 ? (
             <button type="button" className="extra-link-btn" style={{ marginTop: 4 }} onClick={() => setSummaryOpen(true)}>
@@ -1570,6 +1618,114 @@ export function ExtraTheatreApp({ onClose, initialCharacterId }: ExtraAppProps) 
               <button type="button" className="extra-primary-btn extra-expand-done" onClick={() => setComposerExpanded(false)}>
                 完成
               </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {/* 这篇番外的设置（就地改，不用重新建） */}
+      {configEditOpen ? (
+        <div className="extra-sheet-overlay" onClick={() => setConfigEditOpen(false)}>
+          <div className="extra-sheet" onClick={(event) => event.stopPropagation()}>
+            <div className="extra-sheet-head">
+              <span>这篇番外的设置</span>
+              <button type="button" className="extra-icon-btn" onClick={() => setConfigEditOpen(false)} aria-label="关闭">
+                <X size={17} />
+              </button>
+            </div>
+            <div className="extra-sheet-body">
+              {activeWork.mode !== "html" ? (
+                <>
+                  <div className="extra-field-label">字数档</div>
+                  <div className="extra-tier-grid">
+                    {EXTRA_WORD_TIERS.map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        className="extra-tier-chip"
+                        data-active={item.id === cfTier ? "true" : undefined}
+                        onClick={() => setCfTier(item.id)}
+                      >
+                        <span className="extra-tier-label">{item.label}</span>
+                        <span className="extra-tier-hint">{item.hint}</span>
+                      </button>
+                    ))}
+                  </div>
+                  <label className="extra-switch-row">
+                    <input type="checkbox" checked={cfAutoTopUp} onChange={(event) => setCfAutoTopUp(event.target.checked)} />
+                    <span>字数不够时自动补写（最多补 2 次）</span>
+                  </label>
+                </>
+              ) : null}
+              <label className="extra-switch-row">
+                <input type="checkbox" checked={cfMemory} onChange={(event) => setCfMemory(event.target.checked)} />
+                <span>带上 float 的记忆（核心 + 长期 + 短期事件）</span>
+              </label>
+
+              <div className="extra-field-label">预设</div>
+              <select className="extra-select" value={cfPresetId} onChange={(event) => setCfPresetId(event.target.value)}>
+                <option value="">跟随角色绑定（角色自己的预设）</option>
+                {presets.map((preset) => (
+                  <option key={preset.id} value={preset.id}>{preset.name}（{preset.promptCount} 条）</option>
+                ))}
+              </select>
+
+              <div className="extra-field-label">世界书</div>
+              <div className="extra-mode-row">
+                <button
+                  type="button"
+                  className="extra-mode-chip"
+                  data-active={cfWbMode === "follow" ? "true" : undefined}
+                  onClick={() => setCfWbMode("follow")}
+                >
+                  跟随角色绑定
+                </button>
+                <button
+                  type="button"
+                  className="extra-mode-chip"
+                  data-active={cfWbMode === "custom" ? "true" : undefined}
+                  onClick={() => setCfWbMode("custom")}
+                >
+                  自己选（{cfWbIds.length} 本）
+                </button>
+              </div>
+              {cfWbMode === "follow" ? (
+                <div className="extra-hint-text">用 {characterName(activeWork.characterId)} 绑定的世界书。</div>
+              ) : (
+                <div className="extra-check-list">
+                  {worldBooks.length === 0 ? (
+                    <div className="extra-hint-text">还没有世界书。</div>
+                  ) : worldBooks.map((book) => {
+                    const checked = cfWbIds.includes(book.id);
+                    return (
+                      <label key={book.id} className="extra-check-row">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={(event) => setCfWbIds((prev) => (
+                            event.target.checked ? [...prev, book.id] : prev.filter((id) => id !== book.id)
+                          ))}
+                        />
+                        <span>{book.name} · {book.entryCount} 条</span>
+                      </label>
+                    );
+                  })}
+                </div>
+              )}
+
+              <div className="extra-field-label">API</div>
+              <select className="extra-select" value={cfApiId} onChange={(event) => setCfApiId(event.target.value)}>
+                <option value="">跟随角色绑定</option>
+                {apiOptions.map((api) => (
+                  <option key={api.id} value={api.id}>{api.name}{api.model ? ` · ${api.model}` : ""}</option>
+                ))}
+              </select>
+
+              <div className="extra-sheet-actions">
+                <button type="button" className="extra-primary-btn extra-sheet-confirm" onClick={() => saveWorkConfig(activeWork)}>
+                  保存设置
+                </button>
+              </div>
             </div>
           </div>
         </div>

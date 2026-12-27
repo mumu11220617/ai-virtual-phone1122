@@ -925,3 +925,23 @@
   opacity: 0.92;
   cursor: pointer;
 }
+
+
+/* 番外正文 / 要求允许自由选中复制（父级 phone-workspace 默认 user-select:none 会导致长按只整块全选） */
+.extra-app-shell,
+.extra-app-shell .extra-body,
+.extra-app-shell .extra-chapter-content,
+.extra-app-shell .extra-chapter-req,
+.extra-app-shell .extra-meta-card,
+.extra-app-shell .extra-hint-text,
+.extra-app-shell .extra-summary-body,
+.extra-app-shell .extra-error {
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
+}
+.extra-app-shell button,
+.extra-app-shell .extra-icon-btn {
+  -webkit-user-select: none;
+  user-select: none;
+}
