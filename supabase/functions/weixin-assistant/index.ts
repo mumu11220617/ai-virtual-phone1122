@@ -2343,11 +2343,11 @@ async function loadBucketCore(env) {
 // 减少"预算不足降级模板卡"的频率；各环节的内层预留见 assistant-core。
 const CLOUD_POLL_BUDGET_MS = 140_000;
 
-// mode=loop 子轮询：cron 每分钟触发一次，函数内部隔 ~12 秒再拉几轮，
-// 体验等同旧的 10 秒 cron，调用次数只有 1/6。窗口只占前 50 秒，
+// mode=loop 子轮询：cron 每分钟触发一次，函数内部隔 ~4 秒再拉几轮（之前 12 秒，
+// 用户反馈回复太慢）。窗口占前 55 秒，尽量盖住整分钟，只在换分钟时留很短空隙；
 // 生成长回复时循环自然让位（每轮开始前检查剩余窗口）。
-const CLOUD_LOOP_WINDOW_MS = 50_000;
-const CLOUD_LOOP_INTERVAL_MS = 12_000;
+const CLOUD_LOOP_WINDOW_MS = 55_000;
+const CLOUD_LOOP_INTERVAL_MS = 4_000;
 
 const CLOUD_CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
