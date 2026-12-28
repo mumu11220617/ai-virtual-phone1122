@@ -66,7 +66,7 @@ const CLOUD_POLL_BUDGET_MS = 140_000;
 // 用户反馈回复太慢）。窗口占前 55 秒，尽量盖住整分钟，只在换分钟时留很短空隙；
 // 生成长回复时循环自然让位（每轮开始前检查剩余窗口）。
 const CLOUD_LOOP_WINDOW_MS = 55_000;
-const CLOUD_LOOP_INTERVAL_MS = 4_000;
+const CLOUD_LOOP_INTERVAL_MS = 12_000;
 
 const CLOUD_CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
