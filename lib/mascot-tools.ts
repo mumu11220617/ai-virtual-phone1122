@@ -2293,6 +2293,16 @@ function rebuildPresetPromptOrder(prompts: Prompt[], previousOrder: Array<{ iden
         }));
 }
 
+
+/** 内置预设是模板，小卷不得直接改动（只能复制/克隆出副本再改） */
+function builtinPresetGuard(preset: { builtIn?: boolean }, toolName: string): ToolResult | null {
+    if (!preset?.builtIn) return null;
+    return {
+        name: toolName,
+        success: false,
+        error: "内置预设是模板，不能直接改动；请先用「复制预设」或「克隆内置预设」做一份自己的副本，再改副本",
+    };
+}
 // ── 预设显示顺序辅助（与预设编辑器一致的视图：prompt_order 优先，prompts 数组兜底） ──
 type PresetLikeForOrder = {
     prompts: Prompt[];
@@ -2337,6 +2347,8 @@ async function handleMovePresetPrompt(args: Record<string, unknown>): Promise<To
     const presets = loadPresets();
     const idx = presets.findIndex((p) => p.id === args.presetId);
     if (idx < 0) return { name: "移动预设条目", success: false, error: `找不到预设 id：${args.presetId}` };
+    const builtinBlocked = builtinPresetGuard(presets[idx], "移动预设条目");
+    if (builtinBlocked) return builtinBlocked;
     const preset = presets[idx];
     const displayed = getPresetDisplayedPrompts(preset);
     const ref = typeof args.identifier === "string" ? args.identifier : "";
@@ -2370,6 +2382,8 @@ async function handleReorderPresetPrompts(args: Record<string, unknown>): Promis
     const presets = loadPresets();
     const idx = presets.findIndex((p) => p.id === args.presetId);
     if (idx < 0) return { name: "重排预设条目", success: false, error: `找不到预设 id：${args.presetId}` };
+    const builtinBlocked = builtinPresetGuard(presets[idx], "重排预设条目");
+    if (builtinBlocked) return builtinBlocked;
     const preset = presets[idx];
     const displayed = getPresetDisplayedPrompts(preset);
     const refs = Array.isArray(args.order) ? args.order.filter((item): item is string => typeof item === "string") : [];
@@ -2410,6 +2424,8 @@ async function handleDeletePresetPrompt(args: Record<string, unknown>): Promise<
     const presets = loadPresets();
     const idx = presets.findIndex((p) => p.id === args.presetId);
     if (idx < 0) return { name: "删除预设条目", success: false, error: `找不到预设 id：${args.presetId}` };
+    const builtinBlocked = builtinPresetGuard(presets[idx], "删除预设条目");
+    if (builtinBlocked) return builtinBlocked;
     const preset = presets[idx];
     const displayed = getPresetDisplayedPrompts(preset);
     const ref = typeof args.identifier === "string" ? args.identifier : "";
@@ -2608,6 +2624,8 @@ async function handleAddPresetPrompt(args: Record<string, unknown>): Promise<Too
     const presets = loadPresets();
     const idx = presets.findIndex((p) => p.id === args.presetId);
     if (idx < 0) return { name: "添加预设条目", success: false, error: `找不到预设 id：${args.presetId}` };
+    const builtinBlocked = builtinPresetGuard(presets[idx], "添加预设条目");
+    if (builtinBlocked) return builtinBlocked;
 
     const name = typeof args.name === "string" ? args.name.trim() : "";
     if (!name) return { name: "添加预设条目", success: false, error: "name 不能为空" };
@@ -2658,6 +2676,8 @@ async function handleUpdatePresetPrompt(args: Record<string, unknown>): Promise<
     const presets = loadPresets();
     const idx = presets.findIndex((p) => p.id === args.presetId);
     if (idx < 0) return { name: "更新预设条目", success: false, error: `找不到预设 id：${args.presetId}` };
+    const builtinBlocked = builtinPresetGuard(presets[idx], "更新预设条目");
+    if (builtinBlocked) return builtinBlocked;
     const preset = { ...presets[idx], prompts: [...presets[idx].prompts] };
     const promptIdx = args.promptIndex as number;
     if (promptIdx < 0 || promptIdx >= preset.prompts.length) return { name: "更新预设条目", success: false, error: `promptIndex 越界（共 ${preset.prompts.length} 条）` };
@@ -2702,6 +2722,8 @@ async function handleUpdatePresetInfo(args: Record<string, unknown>): Promise<To
     const presets = loadPresets();
     const idx = presets.findIndex((p) => p.id === args.presetId);
     if (idx < 0) return { name: "更新预设信息", success: false, error: `找不到预设 id：${args.presetId}` };
+    const builtinBlocked = builtinPresetGuard(presets[idx], "更新预设信息");
+    if (builtinBlocked) return builtinBlocked;
     const preset = { ...presets[idx] };
     if (args.name !== undefined) preset.name = args.name as string;
     if (args.description !== undefined) preset.description = args.description as string;

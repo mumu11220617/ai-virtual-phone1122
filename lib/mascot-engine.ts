@@ -114,8 +114,8 @@ function collectToolImageRefs(messages: MascotMsg[]): string[] {
 /** 将小卷的历史消息转为 LLM 请求消息（文本协议）。
  * tool 消息以 user 形式回传，连续的 tool 消息会合并成一个 <action_result> 集合，
  * 末尾附加引导文本（和 chat-engine 的 formatToolResults 风格一致） */
-function historyToTextMessages(history: MascotMsg[]): TextHistoryMessage[] {
-    const recent = history.slice(-40);
+function historyToTextMessages(history: MascotMsg[], historyLimit = 40): TextHistoryMessage[] {
+    const recent = historyLimit > 0 ? history.slice(-historyLimit) : history;
     const out: TextHistoryMessage[] = [];
     let toolBuffer: MascotMsg[] = [];
 
@@ -158,8 +158,8 @@ async function buildImageContextMessage(text: string, imageRefs: string[]): Prom
     return { role: "user", content: parts.length > 0 ? parts : text };
 }
 
-function historyToTextRequestMessages(history: MascotMsg[]): LlmRequestMessage[] {
-    return historyToTextMessages(history).map((message) => ({
+function historyToTextRequestMessages(history: MascotMsg[], historyLimit = 40): LlmRequestMessage[] {
+    return historyToTextMessages(history, historyLimit).map((message) => ({
         role: message.role === "assistant" ? "assistant" : "user",
         content: message.content,
     }));
@@ -193,12 +193,12 @@ async function resolveImageRefs(refs: string[]): Promise<string[]> {
 
 /** 文本协议带图版：把 historyToTextMessages 的字符串结果转成 LlmRequestMessage[]，
  * 对应位置的 user 消息如果有图片，会把 content 升级成 multipart text+image_url 数组 */
-async function historyToTextMessagesMultipart(history: MascotMsg[]): Promise<LlmRequestMessage[]> {
-    const textMessages = historyToTextMessages(history);
+async function historyToTextMessagesMultipart(history: MascotMsg[], historyLimit = 40): Promise<LlmRequestMessage[]> {
+    const textMessages = historyToTextMessages(history, historyLimit);
     // 找出对应的原始 user 消息里有图片的 → 升级 content 为 multipart
     // 注意：historyToTextMessages 会合并连续 tool 消息为单条 user，所以索引不一一对应；
-    // 这里用顺序匹配 — 取最近 40 条非 tool 的 user 消息的 images
-    const recent = history.slice(-40);
+    // 这里用顺序匹配 — 取同一窗口内非 tool 的 user 消息的 images
+    const recent = historyLimit > 0 ? history.slice(-historyLimit) : history;
     const userImagesQueue: string[][] = [];
     for (const m of recent) {
         if (m.role === "user") userImagesQueue.push(m.images && m.images.length > 0 ? m.images : []);
@@ -234,9 +234,9 @@ async function historyToTextMessagesMultipart(history: MascotMsg[]): Promise<Llm
 }
 
 /** 将小卷的历史消息转为 LlmRequestMessage（原生协议，含 tool call/result 还原） */
-async function historyToNativeMessages(history: MascotMsg[]): Promise<LlmRequestMessage[]> {
+async function historyToNativeMessages(history: MascotMsg[], historyLimit = 40): Promise<LlmRequestMessage[]> {
     const out: LlmRequestMessage[] = [];
-    const recent = history.slice(-40);
+    const recent = historyLimit > 0 ? history.slice(-historyLimit) : history;
     for (const m of recent) {
         if (m.role === "user") {
             // 用户消息：含图片时构造多模态 content 数组（text + image_url parts）
@@ -518,8 +518,9 @@ function mapMascotNativeCalls(
 async function callMascotText(
     context: MascotPageContext,
     history: MascotMsg[],
-    options?: { signal?: AbortSignal; callbacks?: MascotChatStreamCallbacks },
+    options?: { signal?: AbortSignal; callbacks?: MascotChatStreamCallbacks; historyLimit?: number },
 ): Promise<MascotToolResponse> {
+    const historyLimit = options?.historyLimit ?? 40;
     const apiConfig = requireMascotApiConfig();
 
     // 构造系统提示词。
@@ -536,7 +537,7 @@ async function callMascotText(
     const hasImages = apiConfig.enableImageRecognition === true && historyHasImages(history);
     const messages: LlmRequestMessage[] = [
         { role: "system", content: systemPrompt },
-        ...(hasImages ? await historyToTextMessagesMultipart(history) : historyToTextRequestMessages(history)),
+        ...(hasImages ? await historyToTextMessagesMultipart(history, historyLimit) : historyToTextRequestMessages(history, historyLimit)),
     ];
 
     let raw = "";
@@ -592,9 +593,10 @@ async function callMascotNative(
     context: MascotPageContext,
     history: MascotMsg[],
     expandedPackageIds: string[],
-    options?: { signal?: AbortSignal; callbacks?: MascotChatStreamCallbacks },
+    options?: { signal?: AbortSignal; callbacks?: MascotChatStreamCallbacks; historyLimit?: number },
 ): Promise<MascotToolResponse> {
     const apiConfig = requireMascotApiConfig();
+    const historyLimit = options?.historyLimit ?? 40;
 
     const tools = getMascotNativeToolDefinitions(expandedPackageIds);
     const nameMap = buildMascotNativeNameMap();
@@ -608,7 +610,7 @@ async function callMascotNative(
 
     const messages: LlmRequestMessage[] = [
         { role: "system", content: systemPrompt },
-        ...(await historyToNativeMessages(history)),
+        ...(await historyToNativeMessages(history, historyLimit)),
     ];
 
     try {
@@ -702,13 +704,13 @@ export async function mascotChatWithTools(
     context: MascotPageContext,
     history: MascotMsg[],
     expandedPackageIds: string[],
-    options?: { signal?: AbortSignal; callbacks?: MascotChatStreamCallbacks },
+    options?: { signal?: AbortSignal; callbacks?: MascotChatStreamCallbacks; historyLimit?: number },
 ): Promise<MascotToolResponse> {
     const apiConfig = requireMascotApiConfig();
 
     const useNative = !!nativeToolProtocolForConfig(apiConfig);
     if (useNative) {
-        return await callMascotNative(context, history, expandedPackageIds, { signal: options?.signal, callbacks: options?.callbacks });
+        return await callMascotNative(context, history, expandedPackageIds, { signal: options?.signal, callbacks: options?.callbacks, historyLimit: options?.historyLimit });
     }
-    return await callMascotText(context, history, { signal: options?.signal, callbacks: options?.callbacks });
+    return await callMascotText(context, history, { signal: options?.signal, callbacks: options?.callbacks, historyLimit: options?.historyLimit });
 }

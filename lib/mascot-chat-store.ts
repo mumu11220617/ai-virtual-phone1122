@@ -23,7 +23,7 @@ const MASCOT_DB_VERSION = 2;
 const MASCOT_CHAT_STORE = "chat";
 const MASCOT_MESSAGES_KEY = "messages"; // 旧版单会话键，仅用于迁移
 const MASCOT_STATE_KEY = "state";
-const MAX_STORED_MASCOT_MESSAGES = 50;
+const MAX_STORED_MASCOT_MESSAGES = 200;
 const MAX_MASCOT_SESSIONS = 30;
 
 export type MascotSession = {
@@ -32,6 +32,8 @@ export type MascotSession = {
     createdAt: number;
     updatedAt: number;
     messages: MascotMsg[];
+    /** 「从此条消息往下读上下文」的锚点：锚点消息的 createdAt；为空表示按默认只读最近 40 条 */
+    contextAnchorAt?: string | null;
 };
 
 type PersistedMascotState = {
@@ -45,6 +47,7 @@ export type MascotChatSnapshot = {
     activeSessionId: string | null;
     hydrated: boolean;
     isThinking: boolean;
+    contextAnchorAt: string | null;
 };
 
 const listeners = new Set<() => void>();
@@ -56,7 +59,7 @@ let hydratePromise: Promise<void> | null = null;
 let isThinking = false;
 let abortRequested = false;
 let abortController: AbortController | null = null;
-let snapshot: MascotChatSnapshot = { messages, sessions, activeSessionId, hydrated, isThinking };
+let snapshot: MascotChatSnapshot = { messages, sessions, activeSessionId, hydrated, isThinking, contextAnchorAt: null };
 
 function openMascotDb(): IDBOpenDBRequest {
     const request = indexedDB.open(MASCOT_DB_NAME, MASCOT_DB_VERSION);
@@ -69,7 +72,7 @@ function openMascotDb(): IDBOpenDBRequest {
 }
 
 function emit() {
-    snapshot = { messages, sessions, activeSessionId, hydrated, isThinking };
+    snapshot = { messages, sessions, activeSessionId, hydrated, isThinking, contextAnchorAt: getActiveMascotSession()?.contextAnchorAt ?? null };
     for (const listener of listeners) listener();
     if (typeof window !== "undefined") {
         window.dispatchEvent(new CustomEvent("mascot-chat-updated", { detail: snapshot }));
@@ -309,6 +312,19 @@ export function getMascotChatSnapshot(): MascotChatSnapshot {
 export function setMascotMessages(updater: MascotMsg[] | ((prev: MascotMsg[]) => MascotMsg[])) {
     const next = typeof updater === "function" ? updater(messages) : updater;
     publishMessages(next);
+}
+
+/** 设置 / 清除「从此条消息往下读上下文」的锚点（传消息的 createdAt，传 null 清除） */
+export function setMascotContextAnchor(createdAt: string | null): boolean {
+    const active = getActiveMascotSession();
+    if (!active) return false;
+    if (createdAt !== null && !messages.some((msg) => msg.createdAt === createdAt)) return false;
+    sessions = sessions.map((session) => session.id === active.id
+        ? { ...session, contextAnchorAt: createdAt }
+        : session);
+    persistState();
+    emit();
+    return true;
 }
 
 export function createMascotSession(): string | null {
@@ -563,12 +579,24 @@ export async function generateMascotReply({
                 await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
             };
 
+            // 「从此条消息往下读上下文」：有锚点时从锚点那条开始整段送给模型（不限 40 条）
+            const anchorAt = getActiveMascotSession()?.contextAnchorAt ?? null;
+            let modelHistory = workingMessages;
+            let historyLimit: number | undefined;
+            if (anchorAt) {
+                const anchorIndex = workingMessages.findIndex((msg) => msg.createdAt === anchorAt);
+                if (anchorIndex >= 0) {
+                    modelHistory = workingMessages.slice(anchorIndex);
+                    historyLimit = 0;
+                }
+            }
             const response = await mascotChatWithTools(
                 context,
-                workingMessages,
+                modelHistory,
                 expandedPackageIds,
                 {
                     signal: controller.signal,
+                    historyLimit,
                     callbacks: {
                         async onAssistantDelta(delta) {
                             if (!delta) return;

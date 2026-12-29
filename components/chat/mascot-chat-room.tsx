@@ -22,6 +22,7 @@ import {
     hasMascotToolHistoryMessages,
     hydrateMascotChat,
     renameMascotSession,
+    setMascotContextAnchor,
     setMascotMessages,
     stopMascotGeneration,
     subscribeMascotChat,
@@ -854,6 +855,18 @@ export function MascotChatRoom({ onBack, onDeleted }: MascotChatRoomProps) {
         closeMascotContextMenu();
     }, [chat.messages, closeMascotContextMenu]);
 
+    const handleToggleContextAnchor = useCallback((rawIndex: number) => {
+        const msg = chat.messages[rawIndex];
+        const key = msg?.createdAt;
+        if (!msg || !key) {
+            closeMascotContextMenu();
+            return;
+        }
+        if (chat.contextAnchorAt === key) setMascotContextAnchor(null);
+        else setMascotContextAnchor(key);
+        closeMascotContextMenu();
+    }, [chat.messages, chat.contextAnchorAt, closeMascotContextMenu]);
+
     const handleDeleteMascotMessage = useCallback((rawIndex: number) => {
         if (chat.isThinking) {
             window.dispatchEvent(new CustomEvent("global-notice", { detail: "AI助手正在回复，完成后再删除消息。" }));
@@ -877,6 +890,20 @@ export function MascotChatRoom({ onBack, onDeleted }: MascotChatRoomProps) {
                 className="ctx-menu chat-floating-ctx-menu flex py-[6px] px-0"
                 data-role={role === "user" ? "user" : "assistant"}
             >
+                {role !== "tool" && (() => {
+                    const anchorKey = chat.messages[rawIndex]?.createdAt;
+                    const isAnchor = Boolean(anchorKey) && chat.contextAnchorAt === anchorKey;
+                    return (
+                        <button
+                            type="button"
+                            onClick={() => handleToggleContextAnchor(rawIndex)}
+                            className="ctx-menu-btn"
+                            data-active={isAnchor ? "" : undefined}
+                        >
+                            {isAnchor ? "停止读上下文" : "从此条读上下文"}
+                        </button>
+                    );
+                })()}
                 <button type="button" onClick={() => handleCopyMascotMessage(rawIndex)} className="ctx-menu-btn">复制</button>
                 <button type="button" onClick={() => handleDeleteMascotMessage(rawIndex)} className="ctx-menu-btn ctx-menu-btn-danger">删除</button>
                 <div data-menu-triangle className="ctx-menu-triangle absolute -top-[6px] w-0 h-0" />
@@ -1048,6 +1075,44 @@ export function MascotChatRoom({ onBack, onDeleted }: MascotChatRoomProps) {
                     font-size: 14px;
                     line-height: 1;
                 }
+                .mascot-ctx-anchor-bar {
+                    position: sticky;
+                    top: 0;
+                    z-index: 6;
+                    align-self: center;
+                    display: flex;
+                    align-items: center;
+                    gap: 8px;
+                    max-width: calc(100% - 16px);
+                    margin: 2px 0 4px;
+                    padding: 5px 10px;
+                    border-radius: 999px;
+                    background: color-mix(in srgb, var(--c-icon-active) 14%, var(--c-card, #fff));
+                    border: 1px solid color-mix(in srgb, var(--c-icon-active) 45%, transparent);
+                    color: var(--c-text);
+                    font-size: 11px;
+                    line-height: 1.2;
+                    box-shadow: 0 2px 10px rgba(0,0,0,0.08);
+                }
+                .mascot-ctx-anchor-label {
+                    min-width: 0;
+                    overflow: hidden;
+                    text-overflow: ellipsis;
+                    white-space: nowrap;
+                }
+                .mascot-ctx-anchor-bar button {
+                    flex: 0 0 auto;
+                    border: none;
+                    background: transparent;
+                    color: var(--c-icon-active);
+                    font-size: 11px;
+                    font-weight: 600;
+                    padding: 0 2px;
+                }
+                .chat-bubble-role-user[data-context-anchor],
+                .chat-bubble-role-assistant[data-context-anchor] {
+                    box-shadow: 0 0 0 2px var(--c-icon-active, #6b8afd);
+                }
             `}</style>
 
             <header className="page-header chat-room-main-pane" data-ui="header">
@@ -1081,6 +1146,19 @@ export function MascotChatRoom({ onBack, onDeleted }: MascotChatRoomProps) {
                     if (activeMascotMessageIndex !== null) closeMascotContextMenu();
                 }}
             >
+                {(() => {
+                    const anchor = chat.contextAnchorAt;
+                    if (!anchor) return null;
+                    const anchorIdx = chat.messages.findIndex((m) => m.createdAt === anchor);
+                    if (anchorIdx < 0) return null;
+                    const readCount = chat.messages.slice(anchorIdx).filter((m) => m.role !== "tool").length;
+                    return (
+                        <div className="mascot-ctx-anchor-bar">
+                            <span className="mascot-ctx-anchor-label">📍 从此条消息往下读上下文 · 已含 {readCount} 条</span>
+                            <button type="button" onClick={() => setMascotContextAnchor(null)}>取消</button>
+                        </div>
+                    );
+                })()}
                 {hasMoreMascotMessages && (
                     <button
                         type="button"
@@ -1145,6 +1223,7 @@ export function MascotChatRoom({ onBack, onDeleted }: MascotChatRoomProps) {
                                         openMascotContextMenu(rawIndex, { x: event.clientX, y: event.clientY });
                                     }}
                                     {...(activeMascotMessageIndex === rawIndex ? { "data-active": "" } : {})}
+                                    {...(msg.createdAt && chat.contextAnchorAt === msg.createdAt ? { "data-context-anchor": "" } : {})}
                                 >
                                     {renderMascotContextMenu(rawIndex, msg.role)}
                                     {renderImages(msg)}
