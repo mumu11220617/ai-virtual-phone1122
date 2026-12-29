@@ -472,8 +472,8 @@ const UPDATE_PRESET_PROMPT_SCHEMA = {
     properties: {
         presetId: { type: "string", description: "预设 id" },
         promptIndex: { type: "number", description: "Prompt 在数组中的索引（从 0 开始）" },
-        field: { type: "string", enum: ["name", "role", "content", "identifier"], description: "要更新的字段" },
-        value: { type: "string", description: "新值" },
+        field: { type: "string", enum: ["name", "role", "content", "identifier", "tags", "enabled", "injection_depth", "injection_position"], description: "要更新的字段；tags 用逗号分隔（传空字符串=清空标签，恢复通用）；enabled 传 true/false" },
+        value: { type: "string", description: "新值（数字/布尔字段也按字符串传）" },
     },
     required: ["presetId", "promptIndex", "field", "value"],
     additionalProperties: false,
@@ -505,6 +505,50 @@ const UPDATE_PRESET_INFO_SCHEMA = {
         presetId: { type: "string", description: "预设 id" },
         name: { type: "string", description: "新的预设名（可选）" },
         description: { type: "string", description: "新的预设描述（可选）" },
+    },
+    required: ["presetId"],
+    additionalProperties: false,
+};
+
+const MOVE_PRESET_PROMPT_SCHEMA = {
+    type: "object",
+    properties: {
+        presetId: { type: "string", description: "预设 id" },
+        identifier: { type: "string", description: "要移动的条目：identifier 或名字（可从「读取预设」拿到）" },
+        toIndex: { type: "number", description: "目标位置（0 开始，按预设编辑器里显示的先后顺序算；0 = 移到最前面，-1 或超出范围会放到最后）" },
+    },
+    required: ["presetId", "identifier", "toIndex"],
+    additionalProperties: false,
+};
+
+const REORDER_PRESET_PROMPTS_SCHEMA = {
+    type: "object",
+    properties: {
+        presetId: { type: "string", description: "预设 id" },
+        order: {
+            type: "array",
+            description: "按想要的先后顺序列出条目的 identifier 或名字；可以只列要前置/重排的那部分，没列到的条目保持原顺序接在后面。适合把混在一起的线下/剧情等条目重新归堆。",
+            items: { type: "string" },
+        },
+    },
+    required: ["presetId", "order"],
+    additionalProperties: false,
+};
+
+const DELETE_PRESET_PROMPT_SCHEMA = {
+    type: "object",
+    properties: {
+        presetId: { type: "string", description: "预设 id" },
+        identifier: { type: "string", description: "要删除的条目：identifier 或名字" },
+    },
+    required: ["presetId", "identifier"],
+    additionalProperties: false,
+};
+
+const DELETE_PRESET_SCHEMA = {
+    type: "object",
+    properties: {
+        presetId: { type: "string", description: "预设 id" },
     },
     required: ["presetId"],
     additionalProperties: false,
@@ -989,14 +1033,18 @@ export const MASCOT_TOOL_PACKAGES: MascotToolPackage[] = [
         description: "管理 LLM 预设。预设分为剧情型(story)和通用型(general)；通用型基于内置预设克隆。每个预设包含多条 prompt，按顺序拼接成系统提示词。",
         subTools: [
             { name: "列出预设", description: "列出所有预设（含类型和是否内置）。", parameterSchema: LIST_PRESETS_SCHEMA },
-            { name: "读取预设", description: "读取某预设的条目列表（含每条的 promptIndex/name/tag/role/content 摘要前 100 字）。不返回完整内容，全量条目可能有数十条，省 token。需要看某条详情用「读取预设条目」。", parameterSchema: READ_PRESET_SCHEMA },
+            { name: "读取预设", description: "读取某预设的条目列表（含每条的 promptIndex/name/tag/identifier/role/content 摘要前 100 字），并在末尾给出一行「显示顺序」（编辑器里的先后顺序，prompt_order）。移动到位置/重排都以「显示顺序」为准。不返回完整内容，省 token。需要看某条详情用「读取预设条目」。", parameterSchema: READ_PRESET_SCHEMA },
             { name: "读取预设条目", description: "读取某预设中单条 prompt 的完整内容（按 promptIndex 定位）。", parameterSchema: READ_PRESET_PROMPT_SCHEMA },
             { name: "创建剧情预设", description: "创建空白剧情预设。剧情预设没有内置模板，prompts 必须自己按 8 板块顺序填写（主人格→标记位→剧情指导→文风→防崩→附加→输出格式→COT）。", parameterSchema: CREATE_STORY_PRESET_SCHEMA },
             { name: "克隆内置预设", description: "基于系统内置的通用预设克隆一份新预设（含 70+ 条 prompt 覆盖所有 app 模式）。克隆后通常用「更新预设条目」按需改 1-5 条。", parameterSchema: CLONE_BUILTIN_PRESET_SCHEMA },
             { name: "复制预设", description: "深拷贝用户已有的某个预设做副本（保留所有条目+顺序+tag）。适合「基于现有 XX 预设做个变体」场景，剧情/通用预设都能复制。", parameterSchema: DUPLICATE_PRESET_SCHEMA },
             { name: "添加预设条目", description: "向已有预设追加或插入一条 prompt，并同步 prompt_order。", parameterSchema: ADD_PRESET_PROMPT_SCHEMA },
-            { name: "更新预设条目", description: "修改预设中某条 prompt 的单个字段。", parameterSchema: UPDATE_PRESET_PROMPT_SCHEMA },
+            { name: "更新预设条目", description: "修改预设中某条 prompt 的单个字段（名称/角色/内容/identifier/tags/enabled/注入深度/注入位置）。", parameterSchema: UPDATE_PRESET_PROMPT_SCHEMA },
+            { name: "移动预设条目", description: "把某一条 prompt 挪到指定位置（按编辑器显示顺序的 0 基下标），只改顺序不改内容。", parameterSchema: MOVE_PRESET_PROMPT_SCHEMA },
+            { name: "重排预设条目", description: "按给定的 identifier/名字列表一次性重排顺序；没列到的条目保持原顺序接在后面。用于把交叉的条目重新归堆。", parameterSchema: REORDER_PRESET_PROMPTS_SCHEMA },
+            { name: "删除预设条目", description: "从预设里删除一条 prompt（同时从 prompt_order 移除）。不可恢复，删前最好先「读取预设条目」确认。", parameterSchema: DELETE_PRESET_PROMPT_SCHEMA },
             { name: "更新预设信息", description: "修改预设的 name 或 description。", parameterSchema: UPDATE_PRESET_INFO_SCHEMA },
+            { name: "删除预设", description: "删除一个预设（内置预设不可删）。不可恢复。", parameterSchema: DELETE_PRESET_SCHEMA },
         ],
         usageGuide: `${PRESET_PROMPT}\n\n=== 通用型预设（type=general）补充规则 ===\n${GENERAL_PRESET_PROMPT}`,
     },
@@ -1207,7 +1255,11 @@ const MASCOT_NATIVE_TOOL_NAMES: Record<string, string> = {
     "复制预设": "mascot_duplicate_preset",
     "添加预设条目": "mascot_add_preset_prompt",
     "更新预设条目": "mascot_update_preset_prompt",
+    "移动预设条目": "mascot_move_preset_prompt",
+    "重排预设条目": "mascot_reorder_preset_prompts",
+    "删除预设条目": "mascot_delete_preset_prompt",
     "更新预设信息": "mascot_update_preset_info",
+    "删除预设": "mascot_delete_preset",
     "列出正则组": "mascot_list_regex_groups",
     "读取正则组": "mascot_read_regex_group",
     "创建正则组": "mascot_create_regex_group",
@@ -1367,7 +1419,11 @@ export async function executeMascotToolCall(call: ToolCall, ctx: MascotToolConte
             case "复制预设": return await handleDuplicatePreset(call.args);
             case "添加预设条目": return await handleAddPresetPrompt(call.args);
             case "更新预设条目": return await handleUpdatePresetPrompt(call.args);
+            case "移动预设条目": return await handleMovePresetPrompt(call.args);
+            case "重排预设条目": return await handleReorderPresetPrompts(call.args);
+            case "删除预设条目": return await handleDeletePresetPrompt(call.args);
             case "更新预设信息": return await handleUpdatePresetInfo(call.args);
+            case "删除预设": return await handleDeletePreset(call.args);
 
             // ─── 正则 ───
             case "列出正则组": return await handleListRegexGroups();
@@ -2237,6 +2293,161 @@ function rebuildPresetPromptOrder(prompts: Prompt[], previousOrder: Array<{ iden
         }));
 }
 
+// ── 预设显示顺序辅助（与预设编辑器一致的视图：prompt_order 优先，prompts 数组兜底） ──
+type PresetLikeForOrder = {
+    prompts: Prompt[];
+    prompt_order?: Array<{ identifier: string; enabled: boolean }>;
+};
+
+function getPresetDisplayedPrompts(preset: PresetLikeForOrder): Prompt[] {
+    const seen = new Set<string>();
+    const out: Prompt[] = [];
+    const push = (p?: Prompt) => {
+        if (!p || !p.identifier || seen.has(p.identifier)) return;
+        seen.add(p.identifier);
+        out.push(p);
+    };
+    if (preset.prompt_order && preset.prompt_order.length > 0) {
+        for (const entry of preset.prompt_order) {
+            push((preset.prompts || []).find((item) => item.identifier === entry.identifier));
+        }
+    }
+    for (const p of preset.prompts || []) push(p);
+    return out;
+}
+
+function buildPresetOrderFromDisplayed(displayed: Prompt[], preset: PresetLikeForOrder) {
+    const prevEnabled = new Map((preset.prompt_order || []).map((entry) => [entry.identifier, entry.enabled]));
+    return displayed.map((p) => ({
+        identifier: p.identifier,
+        enabled: prevEnabled.get(p.identifier) ?? p.enabled,
+    }));
+}
+
+function findPresetPromptByRef(prompts: Prompt[], ref: string): Prompt | undefined {
+    const key = ref.trim();
+    if (!key) return undefined;
+    return prompts.find((p) => p.identifier === key)
+        || prompts.find((p) => (p.name || "").trim() === key)
+        || prompts.find((p) => (p.name || "").includes(key));
+}
+
+async function handleMovePresetPrompt(args: Record<string, unknown>): Promise<ToolResult> {
+    const { loadPresets, savePresetsAsync } = await loadPresetStorage();
+    const presets = loadPresets();
+    const idx = presets.findIndex((p) => p.id === args.presetId);
+    if (idx < 0) return { name: "移动预设条目", success: false, error: `找不到预设 id：${args.presetId}` };
+    const preset = presets[idx];
+    const displayed = getPresetDisplayedPrompts(preset);
+    const ref = typeof args.identifier === "string" ? args.identifier : "";
+    const target = findPresetPromptByRef(displayed, ref);
+    if (!target) return { name: "移动预设条目", success: false, error: `找不到条目：${ref}（可先「读取预设」看 identifier）` };
+    const fromIndex = displayed.indexOf(target);
+    const rawTo = typeof args.toIndex === "number" && Number.isFinite(args.toIndex) ? Math.trunc(args.toIndex) : displayed.length - 1;
+    const toIndex = Math.max(0, Math.min(rawTo, displayed.length - 1));
+    if (fromIndex === toIndex) {
+        return { name: "移动预设条目", success: true, data: `「${target.name || target.identifier}」已经在位置 ${fromIndex}，未改动` };
+    }
+    const next = [...displayed];
+    const [moved] = next.splice(fromIndex, 1);
+    next.splice(toIndex, 0, moved);
+    const updated = {
+        ...preset,
+        prompt_order: buildPresetOrderFromDisplayed(next, preset),
+        updatedAt: Date.now(),
+    };
+    presets[idx] = updated;
+    await savePresetsAsync(presets);
+    return {
+        name: "移动预设条目",
+        success: true,
+        data: `已把「${moved.name || moved.identifier}」从位置 ${fromIndex} 移到位置 ${toIndex}（共 ${next.length} 条）`,
+    };
+}
+
+async function handleReorderPresetPrompts(args: Record<string, unknown>): Promise<ToolResult> {
+    const { loadPresets, savePresetsAsync } = await loadPresetStorage();
+    const presets = loadPresets();
+    const idx = presets.findIndex((p) => p.id === args.presetId);
+    if (idx < 0) return { name: "重排预设条目", success: false, error: `找不到预设 id：${args.presetId}` };
+    const preset = presets[idx];
+    const displayed = getPresetDisplayedPrompts(preset);
+    const refs = Array.isArray(args.order) ? args.order.filter((item): item is string => typeof item === "string") : [];
+    if (refs.length === 0) return { name: "重排预设条目", success: false, error: "order 不能为空" };
+
+    const ordered: Prompt[] = [];
+    const used = new Set<string>();
+    const missing: string[] = [];
+    for (const ref of refs) {
+        const found = findPresetPromptByRef(displayed, ref);
+        if (!found) { missing.push(ref); continue; }
+        if (used.has(found.identifier)) continue;
+        used.add(found.identifier);
+        ordered.push(found);
+    }
+    if (ordered.length === 0) {
+        return { name: "重排预设条目", success: false, error: `order 里的条目一个都没匹配到：${missing.join("、")}` };
+    }
+    for (const p of displayed) {
+        if (!used.has(p.identifier)) ordered.push(p);
+    }
+    const updated = {
+        ...preset,
+        prompt_order: buildPresetOrderFromDisplayed(ordered, preset),
+        updatedAt: Date.now(),
+    };
+    presets[idx] = updated;
+    await savePresetsAsync(presets);
+    return {
+        name: "重排预设条目",
+        success: true,
+        data: `已重排 ${ordered.length} 条（前 ${used.size} 条按你给的顺序，其余保持原顺序）${missing.length > 0 ? `；未匹配到：${missing.join("、")}` : ""}`,
+    };
+}
+
+async function handleDeletePresetPrompt(args: Record<string, unknown>): Promise<ToolResult> {
+    const { loadPresets, savePresetsAsync } = await loadPresetStorage();
+    const presets = loadPresets();
+    const idx = presets.findIndex((p) => p.id === args.presetId);
+    if (idx < 0) return { name: "删除预设条目", success: false, error: `找不到预设 id：${args.presetId}` };
+    const preset = presets[idx];
+    const displayed = getPresetDisplayedPrompts(preset);
+    const ref = typeof args.identifier === "string" ? args.identifier : "";
+    const target = findPresetPromptByRef(displayed, ref);
+    if (!target) return { name: "删除预设条目", success: false, error: `找不到条目：${ref}` };
+
+    const remaining = (preset.prompts || []).filter((p) => p.identifier !== target.identifier);
+    const remainingOrder = getPresetDisplayedPrompts({
+        prompts: remaining,
+        prompt_order: (preset.prompt_order || []).filter((entry) => entry.identifier !== target.identifier),
+    });
+    const updated = {
+        ...preset,
+        prompts: remaining,
+        prompt_order: buildPresetOrderFromDisplayed(remainingOrder, preset),
+        updatedAt: Date.now(),
+    };
+    presets[idx] = updated;
+    await savePresetsAsync(presets);
+    return {
+        name: "删除预设条目",
+        success: true,
+        data: `已删除「${target.name || target.identifier}」(${target.identifier})，剩余 ${remaining.length} 条`,
+    };
+}
+
+async function handleDeletePreset(args: Record<string, unknown>): Promise<ToolResult> {
+    const { loadPresets, savePresetsAsync } = await loadPresetStorage();
+    const presets = loadPresets();
+    const idx = presets.findIndex((p) => p.id === args.presetId);
+    if (idx < 0) return { name: "删除预设", success: false, error: `找不到预设 id：${args.presetId}` };
+    if (presets[idx].builtIn) return { name: "删除预设", success: false, error: "内置预设不能删除" };
+    const removed = presets[idx];
+    const next = presets.filter((_, i) => i !== idx);
+    await savePresetsAsync(next);
+    return { name: "删除预设", success: true, data: `已删除预设「${removed.name}」(${removed.id})` };
+}
+
 async function handleListPresets(): Promise<ToolResult> {
     const { loadPresets } = await loadPresetStorage();
     const presets = loadPresets();
@@ -2279,6 +2490,8 @@ async function handleReadPreset(args: Record<string, unknown>): Promise<ToolResu
         }
         parts.push(segs.join(" "));
     });
+    const displayedOrder = getPresetDisplayedPrompts(preset).map((p) => p.identifier || p.name || "");
+    parts.push(`显示顺序（编辑器里从上到下，移动/重排按这个顺序算）：${displayedOrder.join(" → ")}`);
     return { name: "读取预设", success: true, data: parts.join("\n") };
 }
 
@@ -2455,7 +2668,28 @@ async function handleUpdatePresetPrompt(args: Record<string, unknown>): Promise<
     else if (field === "role") prompt.role = value as "system" | "user" | "assistant";
     else if (field === "content") prompt.content = value;
     else if (field === "identifier") prompt.identifier = value;
-    else return { name: "更新预设条目", success: false, error: `不支持的字段：${field}` };
+    else if (field === "tags") {
+        const tags = value.split(/[,，]/).map((tag) => tag.trim()).filter(Boolean);
+        const nextPrompt = { ...prompt } as Prompt & { featureTag?: string };
+        if (tags.length > 0) nextPrompt.tags = tags;
+        else delete nextPrompt.tags;
+        delete nextPrompt.featureTag;
+        preset.prompts[promptIdx] = nextPrompt;
+        preset.updatedAt = Date.now();
+        presets[idx] = preset;
+        await savePresetsAsync(presets);
+        return { name: "更新预设条目", success: true, data: tags.length > 0 ? `已更新 prompt[${promptIdx}] 的 tags = [${tags.join(", ")}]` : `已清空 prompt[${promptIdx}] 的 tags（变回通用）` };
+    } else if (field === "enabled") {
+        prompt.enabled = value.trim().toLowerCase() === "true" || value.trim() === "1";
+    } else if (field === "injection_depth") {
+        const depth = Number(value);
+        if (!Number.isFinite(depth)) return { name: "更新预设条目", success: false, error: `injection_depth 需要是数字：${value}` };
+        prompt.injection_depth = Math.trunc(depth);
+    } else if (field === "injection_position") {
+        const pos = Number(value);
+        if (!Number.isFinite(pos)) return { name: "更新预设条目", success: false, error: `injection_position 需要是数字：${value}` };
+        prompt.injection_position = Math.trunc(pos);
+    } else return { name: "更新预设条目", success: false, error: `不支持的字段：${field}` };
     preset.prompts[promptIdx] = prompt;
     preset.updatedAt = Date.now();
     presets[idx] = preset;
