@@ -2028,6 +2028,30 @@ export async function buildChatPromptMessages(
         offlineSummaryTag: preset?.story_summary_tag?.trim() || "summary",
         nativeToolHistory: usesNativeActions,
     });
+    // 时间锚点：把「现在」和「历史消息括号里的日期就是绝对日期」讲清楚（线上线下都加），
+    // 避免角色把昨天的旧事说成「今天」。放在对话历史前，语气上属于系统说明。
+    if (resolvedAppId === "chat" || resolvedAppId === "story") {
+        try {
+            const timeAwareOn = loadChatAppSettings().timeAware !== false;
+            const anchorLines = [
+                `【时间锚点】${promptTimeContext.timeContext}`,
+            ];
+            if (timeAwareOn) {
+                anchorLines.push(
+                    "历史消息开头的括号（例如 (2026-12-28 21:30)）是那条消息真实发生的绝对日期和时间。",
+                    "提到过去发生的事时，先按消息里的日期和当前时间换算是「今天」「昨天」「前天」还是几天前——不要把所有过去的事都说成「今天」。",
+                    "长期记忆或事件摘要每条前面的 [YYYY-MM-DD] 才是那件事发生的日期；如果正文里出现「今天/昨天」这类词，一律以那个日期为准来理解。",
+                );
+            }
+            const firstNonSystemTime = llmMessages.findIndex(message => message.role !== "system");
+            const insertAtTime = firstNonSystemTime < 0 ? llmMessages.length : firstNonSystemTime;
+            llmMessages.splice(insertAtTime, 0, {
+                role: "system",
+                content: anchorLines.join("\n"),
+                _debugMeta: { marker: "time_anchor" },
+            });
+        } catch { /* ignore */ }
+    }
     // L1 认知层：作为「潜意识底色」插在初始 system 提示之后、对话历史之前（仅私聊）
     if (!session.isGroup && cognitionBlock) {
         const firstNonSystem = llmMessages.findIndex(message => message.role !== "system");
