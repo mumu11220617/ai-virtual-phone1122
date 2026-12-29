@@ -1185,23 +1185,15 @@ export function DebugPromptPanel() {
                     const needsTruncation = textContent.length > 120;
                     const markerBadges = splitMarkerBadges(msg.marker);
 
-                    const badgesVisible = badgesShownIdx.has(idx);
-
                     return (
                         <div key={idx} className="pv-msg">
                             <div className="pv-msg-header" onClick={() => toggleExpand(idx)}>
                                 <span className="pv-msg-role" data-role={msg.role}>{msg.role}</span>
                                 {markerBadges.length > 0 && (
-                                    <button
-                                        type="button"
-                                        className="pv-msg-badge-toggle"
-                                        aria-label={badgesVisible ? "收起组成标签" : "展开组成标签"}
-                                        {...(badgesVisible ? { "data-active": "" } : {})}
-                                        onClick={e => { e.stopPropagation(); toggleBadges(idx); }}
-                                    >
+                                    <span className="pv-msg-badge-toggle" aria-label="组成标签">
                                         <Tags size={11} strokeWidth={2} />
                                         {markerBadges.length}
-                                    </button>
+                                    </span>
                                 )}
                                 {msg.depth !== undefined && (
                                     <span className="pv-msg-depth">D:{msg.depth} O:{msg.order}</span>
@@ -1211,7 +1203,7 @@ export function DebugPromptPanel() {
                                     {isExpanded ? "▼" : "▶"} {textContent.length}c
                                 </span>
                             </div>
-                            {badgesVisible && markerBadges.length > 0 && (
+                            {markerBadges.length > 0 && (
                                 <div className="pv-msg-badges">
                                     {markerBadges.map((badge, bi) => (
                                         <span key={`${idx}-${bi}`} className="pv-msg-badge">{badge}</span>
