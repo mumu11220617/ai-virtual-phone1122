@@ -37,13 +37,27 @@ function getPromptTags(p: Prompt): string[] {
     return getScopedPromptTags(p);
 }
 
-/** 条目是否命中选中的 App 大类集合（多选；空集合视为未筛选，全部命中）。 */
+/** 筛选弹窗里的虚拟「线下」大类 tag：匹配所有带 offline 标签的条目（单聊线下 / 群聊线下） */
+const OFFLINE_FILTER_TAG = "__offline__";
+
+/**
+ * 条目是否命中选中的 App 大类集合（多选；空集合视为未筛选，全部命中）。
+ * 线下模式单独拆成「线下」大类：选中「聊天」/「群聊」时不再包含带 offline 的条目。
+ */
 function matchesSelectedAppTags(p: Prompt, tags: Set<string>): boolean {
     if (!tags || tags.size === 0) return true;
     const pt = getPromptTags(p);
-    if (tags.has("__universal__") && pt.length === 0) return true;
+    const isOffline = pt.includes("offline");
     for (const t of tags) {
-        if (t === "__universal__") continue;
+        if (t === "__universal__") {
+            if (pt.length === 0) return true;
+            continue;
+        }
+        if (t === OFFLINE_FILTER_TAG) {
+            if (isOffline) return true;
+            continue;
+        }
+        if ((t === "chat" || t === "group_chat") && isOffline) continue;
         if (pt.includes(t)) return true;
     }
     return false;
@@ -384,6 +398,23 @@ export function PresetManager({ isActive = true }: { isActive?: boolean } = {}) 
     ], [customApps, presets]);
 
     const tagProfiles = useMemo(() => flattenTagGroups(tagGroups), [tagGroups]);
+    // 筛选弹窗用的大类胶囊：把「线下」从「聊天」里拆出来单独作为一个可选项
+    const filterChipGroups = useMemo(() => {
+        const chips: Array<{ id: string; label: string; tag: string }> = [];
+        for (const g of tagGroups) {
+            if (g.id === "chat") {
+                chips.push({ id: "chat", label: g.label, tag: g.tags[0] || "chat" });
+                chips.push({ id: OFFLINE_FILTER_TAG, label: "线下", tag: OFFLINE_FILTER_TAG });
+                continue;
+            }
+            chips.push({
+                id: g.id,
+                label: g.label,
+                tag: g.tags.length > 0 ? g.tags[0] : "__universal__",
+            });
+        }
+        return chips;
+    }, [tagGroups]);
     const activePreset = useMemo(
         () => presets.find(preset => preset.id === editingId) ?? null,
         [editingId, presets],
@@ -2170,8 +2201,8 @@ export function PresetManager({ isActive = true }: { isActive?: boolean } = {}) 
                             <div>
                                 <div className="menu-label ts-12 mb-2">选择 App{appFilterTags.size > 0 ? `（已选 ${appFilterTags.size} 个）` : "（可多选）"}</div>
                                 <div className="flex flex-wrap gap-2">
-                                    {tagGroups.map(g => {
-                                        const tag = g.tags.length > 0 ? g.tags[0] : "__universal__";
+                                    {filterChipGroups.map(g => {
+                                        const tag = g.tag;
                                         const selected = appFilterTags.has(tag);
                                         return (
                                             <button
