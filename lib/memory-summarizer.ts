@@ -104,11 +104,24 @@ export async function runSummarizationPipeline(
         .replace(/\{\{latest\}\}/gi, latest)
         .replace(/\{\{events\}\}/gi, eventsText);
 
+    // 记忆会被以后的日子重新读到：必须写绝对日期，不能写「今天/昨天」这类相对时间词
+    const nowForRule = new Date();
+    const pad2 = (n: number) => (n < 10 ? `0${n}` : `${n}`);
+    const nowText = `${nowForRule.getFullYear()}-${pad2(nowForRule.getMonth() + 1)}-${pad2(nowForRule.getDate())} ${pad2(nowForRule.getHours())}:${pad2(nowForRule.getMinutes())}`;
+    const timeRulePrompt = [
+        `当前真实时间：${nowText}。`,
+        "事件记录里每行开头的 [私聊 (YYYY-MM-DD HH:mm)] / [事件 (YYYY-MM-DD HH:mm)] 等括号里写的是那件事发生的绝对日期和时间。",
+        "写总结时必须把时间写成具体日期（例如「2026-12-25」或「12月25日」），绝对禁止使用「今天」「昨天」「前天」「刚刚」「今晚」「这周」等相对时间词——这些总结以后会在别的日子被重新读到，相对词会让日期全错。如果事件原文里有相对时间词，请按该行括号里的日期换算成绝对日期。",
+    ].join("\n");
+
     // Call LLM for summarization — compatible with all providers
     // label 用于在「底层调用大模型日志」中标识这是记忆总结调用
     const result = await simpleLLMCall(
         apiConfig,
-        [{ role: "user", content: summaryPrompt }],
+        [
+            { role: "system", content: timeRulePrompt },
+            { role: "user", content: summaryPrompt },
+        ],
         { temperature: 0.3, label: `记忆总结·${characterName}` },
     );
 

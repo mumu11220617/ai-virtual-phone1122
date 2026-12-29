@@ -82,9 +82,19 @@ export async function runCoreMemoryPipeline(
         .replace(/\{\{events\}\}/gi, eventsText)
         .replace(/\{\{longTermMemories\}\}/gi, eventsText);
 
+    const nowDate = new Date();
+    const pad2 = (n: number) => (n < 10 ? `0${n}` : `${n}`);
+    const timeRulePrompt = [
+        `当前真实时间：${nowDate.getFullYear()}-${pad2(nowDate.getMonth() + 1)}-${pad2(nowDate.getDate())} ${pad2(nowDate.getHours())}:${pad2(nowDate.getMinutes())}。`,
+        "长期记忆里写的日期就是事件发生日期。写核心记忆时务必保留具体日期，不要使用「今天」「昨天」「最近」等相对时间词。",
+    ].join("\n");
+
     const result = await simpleLLMCall(
         apiConfig,
-        [{ role: "user", content: prompt }],
+        [
+            { role: "system", content: timeRulePrompt },
+            { role: "user", content: prompt },
+        ],
         { temperature: 0.3 },
     );
 
