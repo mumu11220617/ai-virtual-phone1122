@@ -47,6 +47,7 @@ import { loadBindingConfig, loadPresets, loadRegexes, resolveBinding, resolveUse
 import { generateGroupChatCompletion, generateGroupOfflineChatCompletion, parseGroupChatResponse, buildEditableGroupRoundText } from "@/lib/group-chat-engine";
 import { appendChatOfflineTurn, deleteChatOfflineTurn, deleteChatOfflineTurnsFrom, extractThinkingTag, loadChatOfflineTurns, parseOfflineResponse, saveChatOfflineTurns, updateChatOfflineTurn, type ChatOfflineTurn } from "@/lib/chat-offline-storage";
 import { applyDisplayRegex, applyEditRegex } from "@/lib/llm-prompt-assembler";
+import { getSessionChatCounts } from "@/lib/chat-message-stats";
 import { scheduleFollowUp, cancelFollowUp, cancelBackgroundGeneration, isBackgroundReplyGenerating } from "@/lib/follow-up-service";
 import { useKeyboardDismissAutoSend } from "@/components/chat/use-keyboard-dismiss-auto-send";
 import { cancelBailoutKey } from "@/lib/push-bailout-client";
@@ -1234,6 +1235,12 @@ export function ChatRoom({ session, onBack, onDeleted }: ChatRoomProps) {
     const onlineFloatBodyRef = useRef<HTMLDivElement | null>(null);
     const [theaterMode, setTheaterMode] = useState(() => kvGet(CHAT_THEATER_MODE_PREFIX + session.id) === "1");
     const [offlineTurns, setOfflineTurns] = useState<ChatOfflineTurn[]>([]);
+    // 已聊条数（线上消息条数 / 线下轮数），随消息与线下记录刷新
+    const sessionChatCounts = useMemo(
+        () => getSessionChatCounts(session.id),
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+        [session.id, messages.length, offlineTurns.length],
+    );
     const [offlineVisibleCount, setOfflineVisibleCount] = useState(OFFLINE_INITIAL_LOAD);
     const [pendingOfflineUserText, setPendingOfflineUserText] = useState("");
     const [isOfflineGenerating, setIsOfflineGenerating] = useState(false);
@@ -5670,6 +5677,9 @@ export function ChatRoom({ session, onBack, onDeleted }: ChatRoomProps) {
                         {session.isGroup
                             ? `${session.groupName || "群聊"}(${(session.participantIds?.length || 0) + (session.isSpectator ? 0 : 1)})`
                             : (session.alias || character?.name || `User_${session.contactId.slice(-4)}`)}
+                        <span className="chat-msg-count" title="这个会话已聊的条数">
+                            线上 {sessionChatCounts.online} · 线下 {sessionChatCounts.offline}
+                        </span>
                         {(isGenerating || isOfflineGenerating) && (
                             <span className="chat-typing-indicator">
                                 {offlineMode ? "线下生成中" : "对方正在输入"}<span className="chat-typing-dots"><i/><i/><i/></span>

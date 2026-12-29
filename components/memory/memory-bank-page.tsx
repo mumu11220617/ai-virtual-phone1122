@@ -22,6 +22,7 @@ import {
     getLastCoreSummarizedTimestamp,
 } from "@/lib/memory-storage";
 import { hydrateChatStorage } from "@/lib/chat-storage";
+import { loadChatMessageTotals } from "@/lib/chat-message-stats";
 import { deleteNativeTimelineEntry, loadNativeTimeline, type NativeTimelineEntry } from "@/lib/short-term-assembler";
 import { runSummarizationPipeline } from "@/lib/memory-summarizer";
 import { runCoreMemoryPipeline } from "@/lib/core-memory-builder";
@@ -209,6 +210,8 @@ export function MemoryBankPage({ view, selectedCharId, onSelectChar, onNotice }:
     const [savingMemory, setSavingMemory] = useState(false);
     const [summarizeRangeOpen, setSummarizeRangeOpen] = useState(false);
     const [sourcePickerOpen, setSourcePickerOpen] = useState(false);
+    // 聊天累计条数（线上 / 线下，只记条数）
+    const [chatMessageTotals, setChatMessageTotals] = useState<{ online: number; offline: number } | null>(null);
 
     const disabledSourceCount = MEMORY_SOURCE_OPTIONS
         .filter(source => (config.shortTermAllowedSources ?? {})[source.key] === false).length;
@@ -270,6 +273,28 @@ export function MemoryBankPage({ view, selectedCharId, onSelectChar, onNotice }:
         void loadCharacterList(() => cancelled);
         return () => { cancelled = true; };
     }, [loadCharacterList]);
+
+    // 记忆首页：读聊天累计条数（线上消息 + 线下轮数）
+    useEffect(() => {
+        let cancelled = false;
+        const refresh = async () => {
+            try { await hydrateChatStorage(); } catch { /* ignore */ }
+            if (cancelled) return;
+            try {
+                const totals = loadChatMessageTotals();
+                if (!cancelled) setChatMessageTotals({ online: totals.online, offline: totals.offline });
+            } catch { /* ignore */ }
+        };
+        void refresh();
+        const onVisible = () => { if (document.visibilityState === "visible") void refresh(); };
+        window.addEventListener("focus", onVisible);
+        document.addEventListener("visibilitychange", onVisible);
+        return () => {
+            cancelled = true;
+            window.removeEventListener("focus", onVisible);
+            document.removeEventListener("visibilitychange", onVisible);
+        };
+    }, [view]);
 
     // Load detail data when entering detail view
     const loadDetailData = useCallback(async (charId: string) => {
@@ -1322,6 +1347,16 @@ export function MemoryBankPage({ view, selectedCharId, onSelectChar, onNotice }:
                         你想查看谁的记忆呢？<br />
                         <span className="mem-picker-hint">点击TA的卡片查看吧</span>
                     </p>
+
+                    {chatMessageTotals && (
+                        <div className="mem-picker-msgstats" title="只记录条数，不保存内容">
+                            <span>线上 <b>{chatMessageTotals.online}</b> 条</span>
+                            <span className="mem-picker-msgstats-sep" aria-hidden="true" />
+                            <span>线下 <b>{chatMessageTotals.offline}</b> 条</span>
+                            <span className="mem-picker-msgstats-sep" aria-hidden="true" />
+                            <span>合计 <b>{chatMessageTotals.online + chatMessageTotals.offline}</b> 条</span>
+                        </div>
+                    )}
 
                     <div className="mem-picker-chips">
                         {characters.map(({ character }) => (

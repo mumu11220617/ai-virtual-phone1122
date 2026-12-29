@@ -7480,3 +7480,16 @@
 .chat-online-float-compose button:disabled {
   opacity: 0.42;
 }
+
+/* ── 聊天页标题旁的已聊条数（线上 / 线下） ── */
+.chat-msg-count {
+  display: inline-block;
+  margin-left: 5px;
+  font-size: calc(9.5px * var(--app-text-scale, 1));
+  font-weight: 400;
+  letter-spacing: 0;
+  color: var(--c-icon);
+  white-space: nowrap;
+  vertical-align: 1px;
+  opacity: 0.85;
+}

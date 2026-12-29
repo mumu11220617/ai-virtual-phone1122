@@ -5770,3 +5770,30 @@
   gap: 6px;
   padding: 0 10px 8px;
 }
+
+/* ── 记忆首页：聊天总条数记录（只记条数） ── */
+.mem-picker-msgstats {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px 8px;
+  padding: 5px 12px;
+  border: 1px dashed var(--c-border, rgba(127, 127, 127, 0.35));
+  border-radius: 999px;
+  background: var(--c-card);
+  font-size: calc(10.2px * var(--app-text-scale, 1));
+  color: var(--c-text);
+  line-height: 1.2;
+}
+.mem-picker-msgstats b {
+  font-weight: 600;
+  color: var(--c-icon-active);
+  font-variant-numeric: tabular-nums;
+}
+.mem-picker-msgstats .mem-picker-msgstats-sep {
+  width: 1px;
+  height: 9px;
+  background: var(--c-border, rgba(127, 127, 127, 0.35));
+  opacity: 0.6;
+}
